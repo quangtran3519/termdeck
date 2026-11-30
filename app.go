@@ -20,6 +20,7 @@ import (
 	"termdeck/brew"
 	"termdeck/claude"
 	"termdeck/docker"
+	"termdeck/sysinfo"
 	"termdeck/terminal"
 )
 
@@ -316,6 +317,11 @@ func (a *App) DockerAction(action, containerID string) error {
 // AIQuotas returns authentication and local usage/quota info across AI providers.
 func (a *App) AIQuotas() []aiquota.ProviderQuota {
 	return aiquota.GetAllQuotas()
+}
+
+// MemoryStats returns current host RAM usage across macOS, Linux, and Windows.
+func (a *App) MemoryStats() (sysinfo.MemoryStats, error) {
+	return sysinfo.GetMemoryStats()
 }
 
 func (a *App) baseContext() context.Context {

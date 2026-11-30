@@ -230,6 +230,33 @@ export namespace main {
 
 }
 
+export namespace sysinfo {
+	
+	export class MemoryStats {
+	    totalBytes: number;
+	    usedBytes: number;
+	    freeBytes: number;
+	    usedPercent: number;
+	    totalHuman: string;
+	    usedHuman: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MemoryStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalBytes = source["totalBytes"];
+	        this.usedBytes = source["usedBytes"];
+	        this.freeBytes = source["freeBytes"];
+	        this.usedPercent = source["usedPercent"];
+	        this.totalHuman = source["totalHuman"];
+	        this.usedHuman = source["usedHuman"];
+	    }
+	}
+
+}
+
 export namespace terminal {
 	
 	export class AgentToolStatus {

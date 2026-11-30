@@ -70,6 +70,10 @@ export function ListSessions() {
   return window['go']['main']['App']['ListSessions']();
 }
 
+export function MemoryStats() {
+  return window['go']['main']['App']['MemoryStats']();
+}
+
 export function OpenFile() {
   return window['go']['main']['App']['OpenFile']();
 }

@@ -1196,6 +1196,34 @@ input {
   color: var(--ink-faint);
 }
 
+.statusline-ram {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-dim);
+}
+
+.statusline-ram-bar {
+  display: inline-flex;
+  width: 34px;
+  height: 3px;
+  background: var(--hairline);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.ram-ok {
+  color: var(--ok);
+}
+
+.ram-warn {
+  color: var(--warn);
+}
+
+.ram-err {
+  color: var(--err);
+}
+
 @keyframes spin {
   from {
     transform: rotate(0deg);

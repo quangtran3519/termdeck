@@ -7,7 +7,7 @@ import { BrewPanel } from './components/BrewPanel';
 import { DockerPanel } from './components/DockerPanel';
 import { AIQuotaPanel } from './components/AIQuotaPanel';
 import * as WailsApp from '../wailsjs/go/main/App';
-import { aiquota, brew, docker, main } from '../wailsjs/go/models';
+import { aiquota, brew, docker, main, sysinfo } from '../wailsjs/go/models';
 import { LayoutMode, SessionKind, TabInfo, ViewMode } from './types';
 import { formatShortPath, formatShortcut, isMacOS } from './utils/platform';
 import './App.css';
@@ -59,6 +59,7 @@ export function App() {
   const [aiQuotas, setAiQuotas] = useState<aiquota.ProviderQuota[]>([]);
   const [aiLoading, setAiLoading] = useState<boolean>(false);
 
+  const [memStats, setMemStats] = useState<sysinfo.MemoryStats | null>(null);
   const [buildInfo, setBuildInfo] = useState<main.BuildInfo | null>(null);
 
   const initializedRef = useRef(false);
@@ -160,6 +161,23 @@ export function App() {
     },
     [activeTab?.cwd, showToast]
   );
+
+  useEffect(() => {
+    let active = true;
+    const poll = () => {
+      WailsApp.MemoryStats()
+        .then((stats) => {
+          if (active) setMemStats(stats);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const timer = setInterval(poll, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (initializedRef.current) return;
@@ -492,6 +510,45 @@ export function App() {
         </div>
 
         <div className="statusline-right">
+          {memStats && (
+            <>
+              <span
+                className="statusline-ram"
+                title={`RAM used: ${memStats.usedHuman} of ${memStats.totalHuman} (${Math.round(memStats.usedPercent)}%)`}
+              >
+                <span>
+                  ram {memStats.usedHuman}/{memStats.totalHuman}
+                </span>
+                <span className="statusline-ram-bar">
+                  <span
+                    className={`quota-fill ${
+                      memStats.usedPercent >= 85
+                        ? 'err'
+                        : memStats.usedPercent >= 70
+                        ? 'warn'
+                        : 'ok'
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.max(4, memStats.usedPercent))}%`,
+                    }}
+                  />
+                </span>
+                <span
+                  className={
+                    memStats.usedPercent >= 85
+                      ? 'ram-err'
+                      : memStats.usedPercent >= 70
+                      ? 'ram-warn'
+                      : 'ram-ok'
+                  }
+                >
+                  {Math.round(memStats.usedPercent)}%
+                </span>
+              </span>
+              <span className="statusline-sep" />
+            </>
+          )}
+
           <button
             className="statusline-item"
             onClick={() => handleChangeView(viewMode === 'docker' ? 'terminal' : 'docker')}

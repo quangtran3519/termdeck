@@ -5,6 +5,7 @@ import {brew} from '../models';
 import {main} from '../models';
 import {docker} from '../models';
 import {terminal} from '../models';
+import {sysinfo} from '../models';
 
 export function AIQuotas():Promise<Array<aiquota.ProviderQuota>>;
 
@@ -39,6 +40,8 @@ export function GetBuildInfo():Promise<main.BuildInfo>;
 export function ImportClaudeCredentials(arg1:string):Promise<Record<string, any>>;
 
 export function ListSessions():Promise<Array<main.SessionInfo>>;
+
+export function MemoryStats():Promise<sysinfo.MemoryStats>;
 
 export function OpenFile():Promise<string>;
 
