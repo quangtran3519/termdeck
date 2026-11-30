@@ -1,13 +1,16 @@
 package terminal
 
 import (
+	"io"
 	"os"
-	"os/exec"
 	"sync"
 	"sync/atomic"
-
-	"github.com/creack/pty"
 )
+
+type ptyBackend interface {
+	io.ReadWriteCloser
+	Resize(cols, rows uint16) error
+}
 
 // SessionInfo holds metadata about a terminal session.
 type SessionInfo struct {
@@ -25,8 +28,7 @@ type Session struct {
 	title   string
 	shell   string
 	cwd     string
-	cmd     *exec.Cmd
-	pty     *os.File
+	pty     ptyBackend
 	closed  atomic.Bool
 	mu      sync.RWMutex
 	readers []chan []byte
@@ -35,24 +37,7 @@ type Session struct {
 
 // New creates a new PTY session.
 func New(id, shell, cwd string) (*Session, error) {
-	if shell == "" {
-		shell = os.Getenv("SHELL")
-	}
-	if shell == "" {
-		shell = "/bin/zsh"
-	}
-	if cwd == "" {
-		cwd = os.Getenv("HOME")
-	}
-	if cwd == "" {
-		cwd = "/"
-	}
-
-	cmd := exec.Command(shell, "--login")
-	cmd.Dir = cwd
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
-
-	pty, err := pty.Start(cmd)
+	backend, resolvedShell, resolvedCwd, err := startPTY(shell, cwd)
 	if err != nil {
 		return nil, err
 	}
@@ -60,10 +45,9 @@ func New(id, shell, cwd string) (*Session, error) {
 	s := &Session{
 		id:      id,
 		title:   "Terminal",
-		shell:   shell,
-		cwd:     cwd,
-		cmd:     cmd,
-		pty:     pty,
+		shell:   resolvedShell,
+		cwd:     resolvedCwd,
+		pty:     backend,
 		readers: make([]chan []byte, 0),
 	}
 
@@ -168,10 +152,7 @@ func (s *Session) Resize(cols, rows uint16) error {
 	if s.closed.Load() {
 		return os.ErrClosed
 	}
-	return pty.Setsize(s.pty, &pty.Winsize{
-		Rows: rows,
-		Cols: cols,
-	})
+	return s.pty.Resize(cols, rows)
 }
 
 // Close terminates the session.
@@ -179,11 +160,9 @@ func (s *Session) Close() error {
 	if s.closed.Swap(true) {
 		return nil
 	}
+	var err error
 	if s.pty != nil {
-		_ = s.pty.Close()
-	}
-	if s.cmd != nil && s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
+		err = s.pty.Close()
 	}
 	s.mu.Lock()
 	for _, ch := range s.readers {
@@ -191,10 +170,7 @@ func (s *Session) Close() error {
 	}
 	s.readers = nil
 	s.mu.Unlock()
-	if s.cmd != nil {
-		return s.cmd.Wait()
-	}
-	return nil
+	return err
 }
 
 // Info returns session metadata.

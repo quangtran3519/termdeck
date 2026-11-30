@@ -1,0 +1,79 @@
+//go:build windows
+
+package terminal
+
+import (
+	"context"
+	"os"
+	"os/exec"
+
+	"github.com/UserExistsError/conpty"
+)
+
+type windowsPTY struct {
+	cpty *conpty.ConPty
+}
+
+func defaultShell(shell string) string {
+	if shell != "" {
+		return shell
+	}
+	for _, candidate := range []string{"pwsh.exe", "powershell.exe"} {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return path
+		}
+	}
+	if comspec := os.Getenv("COMSPEC"); comspec != "" {
+		return comspec
+	}
+	return "cmd.exe"
+}
+
+func defaultCwd(cwd string) string {
+	if cwd != "" {
+		return cwd
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return home
+	}
+	return `C:\`
+}
+
+func startPTY(shell, cwd string) (ptyBackend, string, string, error) {
+	resolvedShell := defaultShell(shell)
+	resolvedCwd := defaultCwd(cwd)
+
+	env := append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	cpty, err := conpty.Start(
+		resolvedShell,
+		conpty.ConPtyDimensions(120, 32),
+		conpty.ConPtyWorkDir(resolvedCwd),
+		conpty.ConPtyEnv(env),
+	)
+	if err != nil {
+		return nil, "", "", err
+	}
+
+	return &windowsPTY{cpty: cpty}, resolvedShell, resolvedCwd, nil
+}
+
+func (w *windowsPTY) Read(p []byte) (int, error) {
+	return w.cpty.Read(p)
+}
+
+func (w *windowsPTY) Write(p []byte) (int, error) {
+	return w.cpty.Write(p)
+}
+
+func (w *windowsPTY) Resize(cols, rows uint16) error {
+	return w.cpty.Resize(int(cols), int(rows))
+}
+
+func (w *windowsPTY) Close() error {
+	if w.cpty == nil {
+		return nil
+	}
+	err := w.cpty.Close()
+	_, _ = w.cpty.Wait(context.Background())
+	return err
+}

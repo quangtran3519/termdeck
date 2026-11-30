@@ -42,6 +42,24 @@ raycast    rectangle
 	}
 }
 
+func TestParseWingetTable(t *testing.T) {
+	input := `Name                  Id                     Version  Source
+---------------------------------------------------------------
+Git                   Git.Git                2.47.1   winget
+BurntSushi ripgrep    BurntSushi.ripgrep     14.1.1   winget
+`
+	pkgs := parseWingetTable(input, KindWinget)
+	if len(pkgs) != 2 {
+		t.Fatalf("expected 2 winget packages, got %d", len(pkgs))
+	}
+	if pkgs[0].Name != "Git.Git" || pkgs[0].Version != "2.47.1" || pkgs[0].Kind != KindWinget {
+		t.Fatalf("unexpected first winget package: %+v", pkgs[0])
+	}
+	if pkgs[1].Name != "BurntSushi.ripgrep" || pkgs[1].Version != "14.1.1" {
+		t.Fatalf("unexpected second winget package: %+v", pkgs[1])
+	}
+}
+
 func TestRunActionValidation(t *testing.T) {
 	if err := RunAction(context.Background(), "rm", "git", KindFormula, nil); err == nil {
 		t.Fatal("expected unsupported action error")

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import * as WailsApp from '../../wailsjs/go/main/App';
 import { TabInfo, ViewMode } from '../types';
+import { formatShortPath, formatShortcut } from '../utils/platform';
 
 interface ClaudeStatus {
   loggedIn: boolean;
@@ -30,6 +31,8 @@ interface SidebarProps {
   viewMode: ViewMode;
   brewCount: number;
   brewAvailable: boolean;
+  brewManager?: string;
+  isMac: boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNew: (cwd?: string) => void;
@@ -38,12 +41,6 @@ interface SidebarProps {
   onOpenBrew: () => void;
 }
 
-const formatShortPath = (cwd: string) => {
-  if (!cwd) return '~';
-  const match = cwd.match(/^\/Users\/[^/]+(.*)$/);
-  return match ? '~' + (match[1] || '') : cwd;
-};
-
 export const Sidebar: React.FC<SidebarProps> = ({
   tabs,
   activeTabId,
@@ -51,6 +48,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   viewMode,
   brewCount,
   brewAvailable,
+  brewManager = 'brew',
+  isMac,
   onSelect,
   onClose,
   onNew,
@@ -179,14 +178,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </>
                 )}
               </div>
-              {idx < 9 && <span className="sidebar-shortcut">⌘{idx + 1}</span>}
+              {idx < 9 && (
+                <span className="sidebar-shortcut">
+                  {isMac ? `⌘${idx + 1}` : `Alt+${idx + 1}`}
+                </span>
+              )}
               <button
                 className="sidebar-item-close"
                 onClick={(e) => {
                   e.stopPropagation();
                   onClose(tab.id);
                 }}
-                title="Close Session (⌘W)"
+                title={`Close Session (${formatShortcut(isMac, 'W')})`}
               >
                 <X size={12} />
               </button>
@@ -196,18 +199,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       <div className="sidebar-bottom">
-        {/* Brew quick card */}
+        {/* Package manager quick card */}
         <button
           className={`sidebar-brew-card ${viewMode === 'brew' ? 'active' : ''}`}
           onClick={onOpenBrew}
-          title="Open Homebrew Package Manager (⌘B)"
+          title={`Open Package Manager (${formatShortcut(isMac, 'B')})`}
         >
           <div className="brew-card-left">
             <div className="brew-card-icon">
               <Package size={14} />
             </div>
             <div className="brew-card-text">
-              <span className="brew-card-title">Homebrew</span>
+              <span className="brew-card-title">
+                {brewManager === 'winget' ? 'Winget' : 'Homebrew'}
+              </span>
               <span className="brew-card-sub">
                 {brewAvailable ? `${brewCount} packages` : 'Not detected'}
               </span>
@@ -278,7 +283,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             className="sidebar-action-btn"
             onClick={() => onNew()}
-            title="New Session (⌘T)"
+            title={`New Session (${formatShortcut(isMac, 'T')})`}
           >
             <Plus size={14} />
             <span>New Session</span>
@@ -286,7 +291,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             className="sidebar-action-btn"
             onClick={onOpenFolder}
-            title="Open Folder (⌘O)"
+            title={`Open Folder (${formatShortcut(isMac, 'O')})`}
           >
             <FolderOpen size={14} />
             <span>Open Folder</span>

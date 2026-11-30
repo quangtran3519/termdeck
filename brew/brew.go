@@ -8,35 +8,38 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 )
 
-// Kind identifies whether a Homebrew package is a formula or a cask.
+// Kind identifies whether a package is a formula, cask, or winget package.
 type Kind string
 
 const (
 	KindFormula Kind = "formula"
 	KindCask    Kind = "cask"
+	KindWinget  Kind = "winget"
 )
 
-// Status describes Homebrew availability on the host.
+// Status describes package manager availability on the host.
 type Status struct {
 	Available bool   `json:"available"`
+	Manager   string `json:"manager"`
 	Path      string `json:"path"`
 	Version   string `json:"version"`
 	Error     string `json:"error,omitempty"`
 }
 
-// BrewPackage represents an installed or searchable Homebrew package.
+// BrewPackage represents an installed or searchable package.
 type BrewPackage struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 	Kind    Kind   `json:"kind"`
 }
 
-// SearchResult holds matching formulae and casks from `brew search`.
+// SearchResult holds matching formulae and casks (or winget packages).
 type SearchResult struct {
 	Formulae []BrewPackage `json:"formulae"`
 	Casks    []BrewPackage `json:"casks"`
@@ -44,7 +47,7 @@ type SearchResult struct {
 
 var validPackageName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/@+-]*$`)
 
-// FindBrew locates the brew binary, checking common macOS locations beyond minimal GUI PATH.
+// FindBrew locates the brew binary, checking common macOS and Linuxbrew locations.
 func FindBrew() (string, error) {
 	if p, err := exec.LookPath("brew"); err == nil {
 		return p, nil
@@ -62,82 +65,132 @@ func FindBrew() (string, error) {
 	return "", fmt.Errorf("homebrew (brew) not found in PATH or standard locations")
 }
 
+func findWinget() (string, error) {
+	if p, err := exec.LookPath("winget"); err == nil {
+		return p, nil
+	}
+	return "", fmt.Errorf("winget not found in PATH")
+}
+
 func brewEnv() []string {
-	extra := "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+	sep := string(os.PathListSeparator)
+	extra := strings.Join([]string{
+		"/opt/homebrew/bin",
+		"/opt/homebrew/sbin",
+		"/usr/local/bin",
+		"/home/linuxbrew/.linuxbrew/bin",
+		"/usr/bin",
+		"/bin",
+		"/usr/sbin",
+		"/sbin",
+	}, sep)
+
 	env := os.Environ()
 	out := make([]string, 0, len(env)+2)
 	hasPath := false
 	for _, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") {
+		if strings.HasPrefix(kv, "PATH=") || (runtime.GOOS == "windows" && strings.EqualFold(kv[:min(5, len(kv))], "PATH=")) {
 			hasPath = true
-			cur := strings.TrimPrefix(kv, "PATH=")
-			out = append(out, "PATH="+extra+":"+cur)
+			cur := kv[5:]
+			if runtime.GOOS == "windows" {
+				out = append(out, "PATH="+cur)
+			} else {
+				out = append(out, "PATH="+extra+sep+cur)
+			}
 		} else {
 			out = append(out, kv)
 		}
 	}
-	if !hasPath {
+	if !hasPath && runtime.GOOS != "windows" {
 		out = append(out, "PATH="+extra)
 	}
 	out = append(out, "HOMEBREW_NO_COLOR=1", "HOMEBREW_NO_EMOJI=1")
 	return out
 }
 
-func runBrewOutput(ctx context.Context, brewPath string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, brewPath, args...)
+func runCmdOutput(ctx context.Context, bin string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Env = brewEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return string(out), fmt.Errorf("brew %s failed: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		return string(out), fmt.Errorf("%s %s failed: %w (%s)", bin, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
 	return string(out), nil
 }
 
-// GetStatus checks if Homebrew is installed and reports its version.
+// GetStatus checks package manager availability and reports its version.
 func GetStatus(ctx context.Context) Status {
+	if runtime.GOOS == "windows" {
+		wingetPath, err := findWinget()
+		if err != nil {
+			return Status{Available: false, Manager: "winget", Error: err.Error()}
+		}
+		out, err := runCmdOutput(ctx, wingetPath, "--version")
+		if err != nil {
+			return Status{Available: true, Manager: "winget", Path: wingetPath, Error: err.Error()}
+		}
+		firstLine := strings.TrimSpace(strings.Split(out, "\n")[0])
+		return Status{
+			Available: true,
+			Manager:   "winget",
+			Path:      wingetPath,
+			Version:   "winget " + firstLine,
+		}
+	}
+
 	brewPath, err := FindBrew()
 	if err != nil {
-		return Status{Available: false, Error: err.Error()}
+		return Status{Available: false, Manager: "brew", Error: err.Error()}
 	}
-	out, err := runBrewOutput(ctx, brewPath, "--version")
+	out, err := runCmdOutput(ctx, brewPath, "--version")
 	if err != nil {
-		return Status{Available: true, Path: brewPath, Error: err.Error()}
+		return Status{Available: true, Manager: "brew", Path: brewPath, Error: err.Error()}
 	}
 	firstLine := strings.TrimSpace(strings.Split(out, "\n")[0])
 	return Status{
 		Available: true,
+		Manager:   "brew",
 		Path:      brewPath,
 		Version:   firstLine,
 	}
 }
 
-// ListInstalled returns installed Homebrew formulae and casks via `brew list`.
+// ListInstalled returns installed packages via `brew list` (macOS/Linux) or `winget list` (Windows).
 func ListInstalled(ctx context.Context) ([]BrewPackage, error) {
+	if runtime.GOOS == "windows" {
+		wingetPath, err := findWinget()
+		if err != nil {
+			return nil, err
+		}
+		out, err := runCmdOutput(ctx, wingetPath, "list", "--disable-interactivity")
+		if err != nil {
+			return nil, err
+		}
+		pkgs := parseWingetTable(out, KindWinget)
+		sortPackages(pkgs)
+		return pkgs, nil
+	}
+
 	brewPath, err := FindBrew()
 	if err != nil {
 		return nil, err
 	}
 
-	formulaOut, err := runBrewOutput(ctx, brewPath, "list", "--formula", "--versions")
+	formulaOut, err := runCmdOutput(ctx, brewPath, "list", "--formula", "--versions")
 	if err != nil {
 		return nil, err
 	}
-	caskOut, err := runBrewOutput(ctx, brewPath, "list", "--cask", "--versions")
+	caskOut, err := runCmdOutput(ctx, brewPath, "list", "--cask", "--versions")
 	if err != nil {
 		return nil, err
 	}
 
 	pkgs := append(parseBrewListOutput(formulaOut, KindFormula), parseBrewListOutput(caskOut, KindCask)...)
-	sort.Slice(pkgs, func(i, j int) bool {
-		if pkgs[i].Name == pkgs[j].Name {
-			return pkgs[i].Kind < pkgs[j].Kind
-		}
-		return pkgs[i].Name < pkgs[j].Name
-	})
+	sortPackages(pkgs)
 	return pkgs, nil
 }
 
-// Search searches Homebrew formulae and casks matching query.
+// Search searches packages matching query.
 func Search(ctx context.Context, query string) (SearchResult, error) {
 	q := strings.TrimSpace(query)
 	if q == "" {
@@ -147,14 +200,31 @@ func Search(ctx context.Context, query string) (SearchResult, error) {
 		return SearchResult{}, fmt.Errorf("invalid search query %q", q)
 	}
 
+	if runtime.GOOS == "windows" {
+		wingetPath, err := findWinget()
+		if err != nil {
+			return SearchResult{}, err
+		}
+		out, err := runCmdOutput(ctx, wingetPath, "search", q, "--disable-interactivity")
+		if err != nil && !strings.Contains(out, "---") {
+			if strings.Contains(out, "No package found") {
+				return SearchResult{Formulae: []BrewPackage{}, Casks: []BrewPackage{}}, nil
+			}
+			return SearchResult{}, err
+		}
+		return SearchResult{
+			Formulae: parseWingetTable(out, KindWinget),
+			Casks:    []BrewPackage{},
+		}, nil
+	}
+
 	brewPath, err := FindBrew()
 	if err != nil {
 		return SearchResult{}, err
 	}
 
-	out, err := runBrewOutput(ctx, brewPath, "search", q)
+	out, err := runCmdOutput(ctx, brewPath, "search", q)
 	if err != nil && !strings.Contains(out, "==>") {
-		// `brew search` exits non-zero when no formulae/casks match.
 		if strings.Contains(out, "No formulae or casks found") {
 			return SearchResult{Formulae: []BrewPackage{}, Casks: []BrewPackage{}}, nil
 		}
@@ -164,12 +234,12 @@ func Search(ctx context.Context, query string) (SearchResult, error) {
 	return parseBrewSearchOutput(out), nil
 }
 
-// RunAction executes `brew install|upgrade|uninstall` and streams output lines.
+// RunAction executes install|upgrade|uninstall and streams output lines.
 func RunAction(ctx context.Context, action, name string, kind Kind, onLine func(string)) error {
 	switch action {
 	case "install", "upgrade", "uninstall":
 	default:
-		return fmt.Errorf("unsupported brew action: %s", action)
+		return fmt.Errorf("unsupported package action: %s", action)
 	}
 
 	pkg := strings.TrimSpace(name)
@@ -177,20 +247,34 @@ func RunAction(ctx context.Context, action, name string, kind Kind, onLine func(
 		return fmt.Errorf("invalid package name: %q", name)
 	}
 
-	brewPath, err := FindBrew()
-	if err != nil {
-		return err
+	var binPath string
+	var args []string
+	var err error
+
+	if runtime.GOOS == "windows" {
+		binPath, err = findWinget()
+		if err != nil {
+			return err
+		}
+		args = []string{action, "--id", pkg, "--exact", "--disable-interactivity"}
+		if action == "install" || action == "upgrade" {
+			args = append(args, "--accept-package-agreements", "--accept-source-agreements")
+		}
+	} else {
+		binPath, err = FindBrew()
+		if err != nil {
+			return err
+		}
+		args = []string{action}
+		if kind == KindCask {
+			args = append(args, "--cask")
+		} else if kind == KindFormula {
+			args = append(args, "--formula")
+		}
+		args = append(args, pkg)
 	}
 
-	args := []string{action}
-	if kind == KindCask {
-		args = append(args, "--cask")
-	} else if kind == KindFormula {
-		args = append(args, "--formula")
-	}
-	args = append(args, pkg)
-
-	cmd := exec.CommandContext(ctx, brewPath, args...)
+	cmd := exec.CommandContext(ctx, binPath, args...)
 	cmd.Env = brewEnv()
 
 	pr, pw := io.Pipe()
@@ -200,7 +284,7 @@ func RunAction(ctx context.Context, action, name string, kind Kind, onLine func(
 	if err := cmd.Start(); err != nil {
 		_ = pw.Close()
 		_ = pr.Close()
-		return fmt.Errorf("failed to start brew %s: %w", action, err)
+		return fmt.Errorf("failed to start %s %s: %w", binPath, action, err)
 	}
 
 	var wg sync.WaitGroup
@@ -222,9 +306,18 @@ func RunAction(ctx context.Context, action, name string, kind Kind, onLine func(
 	_ = pr.Close()
 
 	if waitErr != nil {
-		return fmt.Errorf("brew %s %s failed: %w", action, pkg, waitErr)
+		return fmt.Errorf("%s %s failed: %w", action, pkg, waitErr)
 	}
 	return nil
+}
+
+func sortPackages(pkgs []BrewPackage) {
+	sort.Slice(pkgs, func(i, j int) bool {
+		if pkgs[i].Name == pkgs[j].Name {
+			return pkgs[i].Kind < pkgs[j].Kind
+		}
+		return pkgs[i].Name < pkgs[j].Name
+	})
 }
 
 func parseBrewListOutput(output string, kind Kind) []BrewPackage {
@@ -284,4 +377,61 @@ func parseBrewSearchOutput(output string) SearchResult {
 		}
 	}
 	return res
+}
+
+// parseWingetTable parses `winget list` / `winget search` output after the dashed separator line.
+func parseWingetTable(output string, kind Kind) []BrewPackage {
+	lines := strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n")
+	headerIdx := -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if len(trimmed) >= 10 && strings.Trim(trimmed, "-") == "" {
+			headerIdx = i
+			break
+		}
+	}
+	if headerIdx <= 0 {
+		return []BrewPackage{}
+	}
+
+	header := lines[headerIdx-1]
+	idCol := strings.Index(header, "Id")
+	verCol := strings.Index(header, "Version")
+
+	pkgs := make([]BrewPackage, 0)
+	for _, raw := range lines[headerIdx+1:] {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		var id, version string
+		if idCol >= 0 && len(raw) > idCol {
+			endID := len(raw)
+			if verCol > idCol && len(raw) > verCol {
+				endID = verCol
+			}
+			id = strings.TrimSpace(raw[idCol:endID])
+			if verCol >= 0 && len(raw) > verCol {
+				rest := strings.Fields(raw[verCol:])
+				if len(rest) > 0 {
+					version = rest[0]
+				}
+			}
+		} else {
+			fields := strings.Fields(raw)
+			if len(fields) >= 2 {
+				id = fields[1]
+				if len(fields) >= 3 {
+					version = fields[2]
+				}
+			}
+		}
+		if id != "" {
+			pkgs = append(pkgs, BrewPackage{
+				Name:    id,
+				Version: version,
+				Kind:    kind,
+			})
+		}
+	}
+	return pkgs
 }

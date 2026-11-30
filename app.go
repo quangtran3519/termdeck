@@ -7,13 +7,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"termdeck/brew"
 	"termdeck/claude"
@@ -35,6 +36,8 @@ type BuildInfo struct {
 	Version     string `json:"version"`
 	BuildNumber string `json:"buildNumber"`
 	BuildTime   string `json:"buildTime"`
+	Platform    string `json:"platform"`
+	Arch        string `json:"arch"`
 }
 
 // App struct
@@ -159,12 +162,14 @@ func (a *App) GetBuildInfo() BuildInfo {
 		Version:     AppVersion,
 		BuildNumber: BuildNumber,
 		BuildTime:   BuildTime,
+		Platform:    runtime.GOOS,
+		Arch:        runtime.GOARCH,
 	}
 }
 
 // SelectDirectory opens a native directory picker
 func (a *App) SelectDirectory() (string, error) {
-	folder, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+	folder, err := wailsruntime.OpenDirectoryDialog(a.ctx, wailsruntime.OpenDialogOptions{
 		Title: "Select Directory",
 	})
 	if err != nil {
@@ -196,9 +201,9 @@ func (a *App) ClaudeStatus() (map[string]interface{}, error) {
 
 // OpenFile opens a native file picker dialog and returns the file content
 func (a *App) OpenFile() (string, error) {
-	file, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+	file, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
 		Title: "Select Claude Credentials JSON",
-		Filters: []runtime.FileFilter{
+		Filters: []wailsruntime.FileFilter{
 			{DisplayName: "JSON Files", Pattern: "*.json"},
 			{DisplayName: "All Files", Pattern: "*"},
 		},
@@ -278,7 +283,7 @@ func (a *App) runBrewAction(action, name string, kind brew.Kind) error {
 
 	emit := func(event string, payload interface{}) {
 		if a.ctx != nil {
-			runtime.EventsEmit(a.ctx, event, payload)
+			wailsruntime.EventsEmit(a.ctx, event, payload)
 		}
 	}
 

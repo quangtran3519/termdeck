@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { main } from '../../wailsjs/go/models';
 import { LayoutMode, ViewMode } from '../types';
+import { formatShortPath, formatShortcut } from '../utils/platform';
 
 interface TopBarProps {
   viewMode: ViewMode;
@@ -19,6 +20,8 @@ interface TopBarProps {
   sidebarVisible: boolean;
   activeCwd?: string;
   brewCount: number;
+  brewManager?: string;
+  isMac: boolean;
   buildInfo: main.BuildInfo | null;
   onChangeView: (view: ViewMode) => void;
   onChangeLayout: (mode: LayoutMode) => void;
@@ -27,19 +30,14 @@ interface TopBarProps {
   onOpenFolder: () => void;
 }
 
-const formatPath = (cwd?: string) => {
-  if (!cwd) return '~';
-  const match = cwd.match(/^\/Users\/[^/]+(.*)$/);
-  if (match) return '~' + (match[1] || '');
-  return cwd;
-};
-
 export const TopBar: React.FC<TopBarProps> = ({
   viewMode,
   layout,
   sidebarVisible,
   activeCwd,
   brewCount,
+  brewManager = 'brew',
+  isMac,
   buildInfo,
   onChangeView,
   onChangeLayout,
@@ -49,9 +47,10 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const versionTitle = buildInfo
     ? `TermDeck v${buildInfo.version} (${buildInfo.buildNumber}${
-        buildInfo.buildTime ? ` · ${buildInfo.buildTime}` : ''
-      })`
+        buildInfo.platform ? ` · ${buildInfo.platform}/${buildInfo.arch}` : ''
+      }${buildInfo.buildTime ? ` · ${buildInfo.buildTime}` : ''})`
     : 'TermDeck';
+  const pkgLabel = brewManager === 'winget' ? 'Winget Tools' : 'Brew Tools';
 
   return (
     <header className="topbar">
@@ -59,7 +58,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           className={`topbar-icon-btn ${sidebarVisible ? 'is-active' : ''}`}
           onClick={onToggleSidebar}
-          title="Toggle Sidebar (⌘\\)"
+          title={`Toggle Sidebar (${formatShortcut(isMac, '\\', 'Ctrl+')})`}
         >
           <PanelLeft size={15} />
         </button>
@@ -74,7 +73,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {viewMode === 'terminal' && activeCwd && (
           <div className="topbar-cwd" title={activeCwd}>
-            {formatPath(activeCwd)}
+            {formatShortPath(activeCwd)}
           </div>
         )}
       </div>
@@ -91,10 +90,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             className={`view-pill ${viewMode === 'brew' ? 'active' : ''}`}
             onClick={() => onChangeView('brew')}
-            title="Homebrew Packages (⌘B)"
+            title={`Package Manager (${formatShortcut(isMac, 'B')})`}
           >
             <Package size={13} />
-            <span>Brew Tools</span>
+            <span>{pkgLabel}</span>
             {brewCount > 0 && <span className="view-count">{brewCount}</span>}
           </button>
         </div>
@@ -113,14 +112,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               className={`topbar-icon-btn ${layout === 'split-h' ? 'is-active' : ''}`}
               onClick={() => onChangeLayout('split-h')}
-              title="Split Columns (⌘D)"
+              title={`Split Columns (${formatShortcut(isMac, 'D')})`}
             >
               <Columns2 size={13} />
             </button>
             <button
               className={`topbar-icon-btn ${layout === 'split-v' ? 'is-active' : ''}`}
               onClick={() => onChangeLayout('split-v')}
-              title="Split Rows (⌘⇧D)"
+              title={`Split Rows (${isMac ? '⌘⇧D' : 'Ctrl+Alt+D'})`}
             >
               <Rows2 size={13} />
             </button>
@@ -139,7 +138,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           className="topbar-btn"
           onClick={onOpenFolder}
-          title="Open Folder (⌘O)"
+          title={`Open Folder (${formatShortcut(isMac, 'O')})`}
         >
           <FolderOpen size={13} />
           <span>Folder</span>
@@ -148,7 +147,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           className="topbar-btn primary"
           onClick={onNewTab}
-          title="New Session (⌘T)"
+          title={`New Session (${formatShortcut(isMac, 'T')})`}
         >
           <Plus size={14} />
           <span>New Tab</span>

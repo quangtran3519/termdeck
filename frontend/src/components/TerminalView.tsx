@@ -10,6 +10,7 @@ interface TerminalViewProps {
   wsPort: number;
   isActive: boolean;
   isVisible?: boolean;
+  isMac?: boolean;
   onFocus?: () => void;
 }
 
@@ -18,6 +19,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   wsPort,
   isActive,
   isVisible = true,
+  isMac = false,
   onFocus,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -25,6 +27,8 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   const fitRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const initRef = useRef(false);
+  const isMacRef = useRef(isMac);
+  isMacRef.current = isMac;
 
   // Initialize terminal
   useEffect(() => {
@@ -36,7 +40,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       cursorBlink: true,
       cursorStyle: 'bar',
       fontSize: 13,
-      fontFamily: '"SF Mono", Menlo, Monaco, "Courier New", monospace',
+      fontFamily: '"SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace',
       lineHeight: 1.25,
       letterSpacing: 0,
       allowProposedApi: true,
@@ -147,17 +151,22 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       }
     });
 
-    // Custom Key Event Handler for macOS standard shortcuts
+    // Custom Key Event Handler for OS-standard terminal shortcuts
     term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
-      // Cmd+C: Copy when text is selected
-      if (e.metaKey && e.key === 'c' && term.hasSelection()) {
+      const mac = isMacRef.current;
+      const copyTriggered = mac
+        ? e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'c'
+        : e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c';
+      if (copyTriggered && term.hasSelection()) {
         const selected = term.getSelection();
         navigator.clipboard.writeText(selected);
         return false;
       }
 
-      // Cmd+V: Paste from clipboard
-      if (e.metaKey && e.key === 'v') {
+      const pasteTriggered = mac
+        ? e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'v'
+        : e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v';
+      if (pasteTriggered) {
         navigator.clipboard.readText().then((text) => {
           if (text && ws.readyState === WebSocket.OPEN) {
             ws.send(new TextEncoder().encode(text));
@@ -166,8 +175,10 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         return false;
       }
 
-      // Cmd+K: Clear screen
-      if (e.metaKey && e.key === 'k') {
+      const clearTriggered = mac
+        ? e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'k'
+        : e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'k';
+      if (clearTriggered) {
         term.clear();
         term.reset();
         return false;

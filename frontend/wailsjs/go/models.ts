@@ -50,6 +50,7 @@ export namespace brew {
 	}
 	export class Status {
 	    available: boolean;
+	    manager: string;
 	    path: string;
 	    version: string;
 	    error?: string;
@@ -61,6 +62,7 @@ export namespace brew {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
+	        this.manager = source["manager"];
 	        this.path = source["path"];
 	        this.version = source["version"];
 	        this.error = source["error"];
@@ -75,6 +77,8 @@ export namespace main {
 	    version: string;
 	    buildNumber: string;
 	    buildTime: string;
+	    platform: string;
+	    arch: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new BuildInfo(source);
@@ -85,6 +89,8 @@ export namespace main {
 	        this.version = source["version"];
 	        this.buildNumber = source["buildNumber"];
 	        this.buildTime = source["buildTime"];
+	        this.platform = source["platform"];
+	        this.arch = source["arch"];
 	    }
 	}
 	export class SessionInfo {

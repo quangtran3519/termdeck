@@ -59,6 +59,24 @@ const RECOMMENDED_TOOLS: RecommendedTool[] = [
   { name: 'docker', kind: 'formula', category: 'Containers', description: 'Docker CLI client for containers' },
 ];
 
+const WINGET_RECOMMENDED_TOOLS: RecommendedTool[] = [
+  { name: 'BurntSushi.ripgrep.MSVC', kind: 'formula', category: 'CLI', description: 'Ultra-fast recursive regex search (rg)' },
+  { name: 'sharkdp.fd', kind: 'formula', category: 'CLI', description: 'Simple, fast alternative to find' },
+  { name: 'junegunn.fzf', kind: 'formula', category: 'CLI', description: 'Interactive command-line fuzzy finder' },
+  { name: 'jqlang.jq', kind: 'formula', category: 'CLI', description: 'Lightweight JSON processor & formatter' },
+  { name: 'sharkdp.bat', kind: 'formula', category: 'CLI', description: 'cat clone with syntax highlighting' },
+  { name: 'ajeetdsouza.zoxide', kind: 'formula', category: 'CLI', description: 'Smarter cd command that learns habits' },
+  { name: 'Neovim.Neovim', kind: 'formula', category: 'Editor', description: 'Extensible Vim-based code editor' },
+  { name: 'Git.Git', kind: 'formula', category: 'Git', description: 'Distributed version control system' },
+  { name: 'GitHub.cli', kind: 'formula', category: 'Git', description: 'Official GitHub CLI tool' },
+  { name: 'JesseDuffield.lazygit', kind: 'formula', category: 'Git', description: 'Simple terminal UI for git commands' },
+  { name: 'OpenJS.NodeJS.LTS', kind: 'formula', category: 'Runtime', description: 'JavaScript runtime built on V8' },
+  { name: 'GoLang.Go', kind: 'formula', category: 'Runtime', description: 'Go programming language & toolchain' },
+  { name: 'Python.Python.3.13', kind: 'formula', category: 'Runtime', description: 'Python 3.13 interpreter & stdlib' },
+  { name: 'astral-sh.uv', kind: 'formula', category: 'Runtime', description: 'Fast Python package & project manager' },
+  { name: 'Docker.DockerDesktop', kind: 'formula', category: 'Containers', description: 'Docker Desktop for Windows' },
+];
+
 export const BrewPanel: React.FC<BrewPanelProps> = ({
   status,
   installed,
@@ -186,6 +204,10 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
     }
   };
 
+  const isWinget = status?.manager === 'winget';
+  const recommendedList = isWinget ? WINGET_RECOMMENDED_TOOLS : RECOMMENDED_TOOLS;
+  const managerTitle = isWinget ? 'Winget Package Manager' : 'Homebrew Package Manager';
+
   return (
     <div className="brew-panel">
       {/* Header */}
@@ -196,11 +218,11 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
               <Package size={18} />
             </div>
             <div>
-              <h1 className="brew-title">Homebrew Package Manager</h1>
+              <h1 className="brew-title">{managerTitle}</h1>
               <p className="brew-subtitle">
                 {status?.available
-                  ? `${status.version || 'Homebrew'} · ${status.path}`
-                  : status?.error || 'Homebrew not found'}
+                  ? `${status.version || (isWinget ? 'winget' : 'Homebrew')} · ${status.path}`
+                  : status?.error || 'Package manager not found'}
               </p>
             </div>
           </div>
@@ -278,8 +300,16 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
           <div className="brew-alert error">
             <AlertCircle size={15} />
             <div>
-              <strong>Homebrew is not detected.</strong> Install Homebrew in a terminal first:
-              <code> /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"</code>
+              {isWinget ? (
+                <>
+                  <strong>Winget is not detected.</strong> Install <em>App Installer</em> from Microsoft Store to enable `winget`.
+                </>
+              ) : (
+                <>
+                  <strong>Homebrew is not detected.</strong> Install Homebrew / Linuxbrew in a terminal first:
+                  <code> /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"</code>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -301,18 +331,22 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                 >
                   All ({installed.length})
                 </button>
-                <button
-                  className={`kind-pill ${kindFilter === 'formula' ? 'active' : ''}`}
-                  onClick={() => setKindFilter('formula')}
-                >
-                  Formulae ({formulaCount})
-                </button>
-                <button
-                  className={`kind-pill ${kindFilter === 'cask' ? 'active' : ''}`}
-                  onClick={() => setKindFilter('cask')}
-                >
-                  Casks ({caskCount})
-                </button>
+                {!isWinget && (
+                  <>
+                    <button
+                      className={`kind-pill ${kindFilter === 'formula' ? 'active' : ''}`}
+                      onClick={() => setKindFilter('formula')}
+                    >
+                      Formulae ({formulaCount})
+                    </button>
+                    <button
+                      className={`kind-pill ${kindFilter === 'cask' ? 'active' : ''}`}
+                      onClick={() => setKindFilter('cask')}
+                    >
+                      Casks ({caskCount})
+                    </button>
+                  </>
+                )}
               </div>
 
               <input
@@ -387,11 +421,12 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
 
         {activeTab === 'recommended' && (
           <div className="brew-grid">
-            {RECOMMENDED_TOOLS.map((tool) => {
+            {recommendedList.map((tool) => {
               const existing =
-                installedMap.get(`${tool.kind}:${tool.name}`) ||
+                installedMap.get(`${isWinget ? 'winget' : tool.kind}:${tool.name}`) ||
                 installedMap.get(tool.name);
               const isBusy = activeJob?.name === tool.name;
+              const actionKind = isWinget ? 'winget' : tool.kind;
               return (
                 <div key={tool.name} className="brew-pkg-card recommended">
                   <div className="brew-pkg-top">
@@ -405,7 +440,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                         <span>{existing.version || 'Installed'}</span>
                       </span>
                     ) : (
-                      <span className="brew-kind-tag formula">{tool.kind}</span>
+                      <span className="brew-kind-tag formula">{actionKind}</span>
                     )}
                   </div>
                   <p className="brew-pkg-desc">{tool.description}</p>
@@ -414,7 +449,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                       <button
                         className="brew-card-btn"
                         disabled={!!activeJob}
-                        onClick={() => runPackageAction('upgrade', tool.name, tool.kind)}
+                        onClick={() => runPackageAction('upgrade', tool.name, actionKind)}
                       >
                         {isBusy ? (
                           <Loader2 size={12} className="spin" />
@@ -427,7 +462,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                       <button
                         className="brew-card-btn primary"
                         disabled={!!activeJob}
-                        onClick={() => runPackageAction('install', tool.name, tool.kind)}
+                        onClick={() => runPackageAction('install', tool.name, actionKind)}
                       >
                         {isBusy ? (
                           <Loader2 size={12} className="spin" />
@@ -473,18 +508,21 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                 {searchResults.formulae.length > 0 && (
                   <div className="brew-section">
                     <h3 className="brew-section-title">
-                      Formulae ({searchResults.formulae.length})
+                      {isWinget ? 'Packages' : 'Formulae'} ({searchResults.formulae.length})
                     </h3>
                     <div className="brew-grid">
                       {searchResults.formulae.map((pkg) => {
-                        const existing = installedMap.get(`formula:${pkg.name}`);
+                        const pkgKind = pkg.kind || (isWinget ? 'winget' : 'formula');
+                        const existing =
+                          installedMap.get(`${pkgKind}:${pkg.name}`) ||
+                          installedMap.get(pkg.name);
                         const isBusy = activeJob?.name === pkg.name;
                         return (
                           <div key={`f-${pkg.name}`} className="brew-pkg-card">
                             <div className="brew-pkg-top">
                               <div className="brew-pkg-name-wrap">
                                 <span className="brew-pkg-name">{pkg.name}</span>
-                                <span className="brew-kind-tag formula">formula</span>
+                                <span className="brew-kind-tag formula">{pkgKind}</span>
                               </div>
                               {existing && (
                                 <span className="brew-installed-pill">
@@ -498,7 +536,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                                 <button
                                   className="brew-card-btn"
                                   disabled={!!activeJob}
-                                  onClick={() => runPackageAction('upgrade', pkg.name, 'formula')}
+                                  onClick={() => runPackageAction('upgrade', pkg.name, pkgKind)}
                                 >
                                   <ArrowUpCircle size={12} />
                                   <span>Upgrade</span>
@@ -507,7 +545,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                                 <button
                                   className="brew-card-btn primary"
                                   disabled={!!activeJob}
-                                  onClick={() => runPackageAction('install', pkg.name, 'formula')}
+                                  onClick={() => runPackageAction('install', pkg.name, pkgKind)}
                                 >
                                   {isBusy ? (
                                     <Loader2 size={12} className="spin" />

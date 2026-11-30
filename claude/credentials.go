@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -50,6 +51,9 @@ type Status struct {
 
 // claudeDir returns the path to ~/.claude/
 func claudeDir() (string, error) {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".claude"), nil
+	}
 	u, err := user.Current()
 	if err != nil {
 		return "", fmt.Errorf("cannot get current user: %w", err)
@@ -198,11 +202,15 @@ func ImportAndActivate(jsonData string) (map[string]interface{}, error) {
 		return nil, fmt.Errorf("cannot write credentials: %w", err)
 	}
 
-	// Write to macOS Keychain so Claude CLI picks it up
-	if keychainErr := WriteToKeychain(&creds); keychainErr != nil {
-		result["keychainError"] = keychainErr.Error()
+	// Write to macOS Keychain so Claude CLI picks it up on macOS.
+	if runtime.GOOS == "darwin" {
+		if keychainErr := WriteToKeychain(&creds); keychainErr != nil {
+			result["keychainError"] = keychainErr.Error()
+		} else {
+			result["keychainWritten"] = true
+		}
 	} else {
-		result["keychainWritten"] = true
+		result["keychainSkipped"] = true
 	}
 
 	// Clear old session files so Claude CLI creates a new session
@@ -229,6 +237,9 @@ func ClearSessions() error {
 // WriteToKeychain writes credentials JSON to macOS Keychain so Claude CLI picks them up.
 // Claude Code CLI on macOS reads from Keychain service "Claude Code-credentials".
 func WriteToKeychain(creds *Credentials) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
 	data, err := json.Marshal(creds)
 	if err != nil {
 		return fmt.Errorf("cannot marshal credentials for keychain: %w", err)
@@ -262,6 +273,9 @@ func WriteToKeychain(creds *Credentials) error {
 // ReadFromKeychain reads credentials from macOS Keychain.
 // The security command returns hex-encoded data, so we decode it first.
 func ReadFromKeychain() (*Credentials, error) {
+	if runtime.GOOS != "darwin" {
+		return nil, fmt.Errorf("keychain is only supported on macOS")
+	}
 	u, err := user.Current()
 	if err != nil {
 		return nil, fmt.Errorf("cannot get current user: %w", err)

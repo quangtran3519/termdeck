@@ -7,6 +7,7 @@ import { BrewPanel } from './components/BrewPanel';
 import * as WailsApp from '../wailsjs/go/main/App';
 import { brew, main } from '../wailsjs/go/models';
 import { LayoutMode, TabInfo, ViewMode } from './types';
+import { formatShortcut, isMacOS } from './utils/platform';
 import './App.css';
 
 const getVisibleTabIds = (
@@ -156,52 +157,73 @@ export function App() {
     }
   }, []);
 
-  // Keyboard shortcuts
+  const isMac = isMacOS(buildInfo?.platform);
+
+  // Keyboard shortcuts (⌘ on macOS, Ctrl+Shift / Ctrl / Alt on Windows & Linux)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey && e.key === 't') {
+      const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && key === 't') {
         e.preventDefault();
         handleNewTab();
-      } else if (e.metaKey && e.key === 'w') {
+      } else if (mod && key === 'w') {
         e.preventDefault();
         if (activeTabId) handleCloseTab(activeTabId);
-      } else if (e.metaKey && e.key === 'o') {
+      } else if (mod && key === 'o') {
         e.preventDefault();
         handleOpenFolder();
-      } else if (e.metaKey && e.key === 'b') {
+      } else if (mod && key === 'b') {
         e.preventDefault();
         setViewMode((prev) => (prev === 'terminal' ? 'brew' : 'terminal'));
-      } else if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'd') {
+      } else if (
+        (isMac && e.metaKey && e.shiftKey && key === 'd') ||
+        (!isMac && e.ctrlKey && e.altKey && key === 'd')
+      ) {
         e.preventDefault();
         setLayout((prev) => (prev === 'split-v' ? 'single' : 'split-v'));
         setViewMode('terminal');
-      } else if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+      } else if (mod && (!isMac || !e.shiftKey) && key === 'd') {
         e.preventDefault();
         setLayout((prev) => (prev === 'split-h' ? 'single' : 'split-h'));
         setViewMode('terminal');
-      } else if (e.metaKey && e.shiftKey && e.key === '[') {
+      } else if (
+        (isMac && e.metaKey && e.shiftKey && e.key === '[') ||
+        (!isMac && e.ctrlKey && e.shiftKey && e.key === '[')
+      ) {
         e.preventDefault();
         const idx = tabs.findIndex((t) => t.id === activeTabId);
         if (idx > 0) setActiveTabId(tabs[idx - 1].id);
-      } else if (e.metaKey && e.shiftKey && e.key === ']') {
+      } else if (
+        (isMac && e.metaKey && e.shiftKey && e.key === ']') ||
+        (!isMac && e.ctrlKey && e.shiftKey && e.key === ']')
+      ) {
         e.preventDefault();
         const idx = tabs.findIndex((t) => t.id === activeTabId);
         if (idx < tabs.length - 1) setActiveTabId(tabs[idx + 1].id);
-      } else if (e.metaKey && e.key >= '1' && e.key <= '9') {
+      } else if (
+        ((isMac && e.metaKey) || (!isMac && e.altKey)) &&
+        e.key >= '1' &&
+        e.key <= '9'
+      ) {
         e.preventDefault();
         const tabIdx = parseInt(e.key, 10) - 1;
         if (tabIdx < tabs.length) {
           setActiveTabId(tabs[tabIdx].id);
           setViewMode('terminal');
         }
-      } else if (e.metaKey && e.key === '\\') {
+      } else if (
+        ((isMac && e.metaKey) || (!isMac && e.ctrlKey && !e.shiftKey)) &&
+        e.key === '\\'
+      ) {
         e.preventDefault();
         handleToggleSidebar();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tabs, activeTabId, handleNewTab, handleCloseTab, handleOpenFolder, handleToggleSidebar]);
+  }, [isMac, tabs, activeTabId, handleNewTab, handleCloseTab, handleOpenFolder, handleToggleSidebar]);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) || tabs[0] || null,
@@ -224,6 +246,8 @@ export function App() {
         sidebarVisible={sidebarVisible}
         activeCwd={activeTab?.cwd}
         brewCount={brewInstalled.length}
+        brewManager={brewStatus?.manager}
+        isMac={isMac}
         buildInfo={buildInfo}
         onChangeView={setViewMode}
         onChangeLayout={(mode) => {
@@ -243,6 +267,8 @@ export function App() {
           viewMode={viewMode}
           brewCount={brewInstalled.length}
           brewAvailable={Boolean(brewStatus?.available)}
+          brewManager={brewStatus?.manager}
+          isMac={isMac}
           onSelect={(id) => {
             setActiveTabId(id);
             setViewMode('terminal');
@@ -298,6 +324,7 @@ export function App() {
                         wsPort={wsPort}
                         isActive={isActive && viewMode === 'terminal'}
                         isVisible={isPaneVisible && viewMode === 'terminal'}
+                        isMac={isMac}
                         onFocus={() => setActiveTabId(tab.id)}
                       />
                     </div>
@@ -309,7 +336,11 @@ export function App() {
               <div className="status-left">
                 <span className="status-pill">
                   <span className="status-dot" />
-                  {activeTab?.shell ? activeTab.shell.split('/').pop() : 'zsh'}
+                  {activeTab?.shell
+                    ? activeTab.shell.split(/[\\/]/).pop()
+                    : isMac
+                    ? 'zsh'
+                    : 'shell'}
                 </span>
                 {activeTab?.cwd && (
                   <span className="status-cwd" title={activeTab.cwd}>
@@ -318,16 +349,19 @@ export function App() {
                 )}
               </div>
               <div className="status-right">
-                <span className="status-hint">⌘T New</span>
-                <span className="status-hint">⌘D Split</span>
-                <span className="status-hint">⌘B Brew</span>
-                <span className="status-hint">⌘\ Sidebar</span>
+                <span className="status-hint">{formatShortcut(isMac, 'T')} New</span>
+                <span className="status-hint">{formatShortcut(isMac, 'D')} Split</span>
+                <span className="status-hint">{formatShortcut(isMac, 'B')} Packages</span>
+                <span className="status-hint">
+                  {formatShortcut(isMac, '\\', 'Ctrl+')} Sidebar
+                </span>
                 {buildInfo?.version && (
                   <span
                     className="status-version"
                     title={buildInfo.buildTime ? `Built ${buildInfo.buildTime}` : undefined}
                   >
                     v{buildInfo.version} ({buildInfo.buildNumber})
+                    {buildInfo.platform ? ` · ${buildInfo.platform}` : ''}
                   </span>
                 )}
               </div>
