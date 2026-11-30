@@ -1,0 +1,52 @@
+package brew
+
+import (
+	"context"
+	"testing"
+)
+
+func TestParseBrewListOutput(t *testing.T) {
+	input := "git 2.46.0\nbrotli 1.1.0 1.2.0\n\ngh 2.102.0\n"
+	pkgs := parseBrewListOutput(input, KindFormula)
+	if len(pkgs) != 3 {
+		t.Fatalf("expected 3 packages, got %d", len(pkgs))
+	}
+	if pkgs[0].Name != "git" || pkgs[0].Version != "2.46.0" || pkgs[0].Kind != KindFormula {
+		t.Fatalf("unexpected first package: %+v", pkgs[0])
+	}
+	if pkgs[1].Name != "brotli" || pkgs[1].Version != "1.1.0, 1.2.0" {
+		t.Fatalf("unexpected multi-version package: %+v", pkgs[1])
+	}
+}
+
+func TestParseBrewSearchOutput(t *testing.T) {
+	input := `==> Formulae
+ripgrep    ripgrep-all
+ugrep
+
+==> Casks
+raycast    rectangle
+`
+	res := parseBrewSearchOutput(input)
+	if len(res.Formulae) != 3 {
+		t.Fatalf("expected 3 formulae, got %d (%+v)", len(res.Formulae), res.Formulae)
+	}
+	if len(res.Casks) != 2 {
+		t.Fatalf("expected 2 casks, got %d (%+v)", len(res.Casks), res.Casks)
+	}
+	if res.Formulae[1].Name != "ripgrep-all" || res.Formulae[1].Kind != KindFormula {
+		t.Fatalf("unexpected formula: %+v", res.Formulae[1])
+	}
+	if res.Casks[0].Name != "raycast" || res.Casks[0].Kind != KindCask {
+		t.Fatalf("unexpected cask: %+v", res.Casks[0])
+	}
+}
+
+func TestRunActionValidation(t *testing.T) {
+	if err := RunAction(context.Background(), "rm", "git", KindFormula, nil); err == nil {
+		t.Fatal("expected unsupported action error")
+	}
+	if err := RunAction(context.Background(), "install", "git; rm -rf /", KindFormula, nil); err == nil {
+		t.Fatal("expected invalid package name error")
+	}
+}
