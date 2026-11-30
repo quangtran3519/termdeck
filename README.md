@@ -1,19 +1,38 @@
-# README
+# TermDeck
 
-## About
+Multi-session terminal workspace for managing **Shell**, **Claude Code**, and **Antigravity (`agy`)** sessions side-by-side on **macOS**, **Windows**, and **Ubuntu**.
 
-This is the official Wails React-TS template.
+## Features
 
-You can configure the project by editing `wails.json`. More information about the project settings can be found
-here: https://wails.io/docs/reference/project-config
+- **Multi-Session AI & Shell Workspace**: Launch, rename, filter, duplicate, and split `Shell`, `Claude`, and `Antigravity` sessions in single, split-column, split-row, or 2×2 grid layouts.
+- **Native Package Manager Integration**:
+  - **macOS**: Homebrew (`brew list`, search, install, upgrade, uninstall)
+  - **Ubuntu / Debian**: `apt` / `dpkg-query` (or Linuxbrew if installed) + 1-click *Run in Terminal*
+  - **Windows**: `winget` (`winget list`, search, install, upgrade, uninstall)
+- **Claude Auth Manager**: Inspect token status and import credentials JSON (`~/.claude/.credentials.json` on all OSes + Keychain sync on macOS).
 
-## Live Development
+## Building from Source
 
-To run in live development mode, run `wails dev` in the project directory. This will run a Vite development
-server that will provide very fast hot reload of your frontend changes. If you want to develop in a browser
-and have access to your Go methods, there is also a dev server that runs on http://localhost:34115. Connect
-to this in your browser, and you can call your Go code from devtools.
+### Prerequisites
+- Go 1.24+
+- Node.js 20+
+- Wails CLI v2: `go install github.com/wailsapp/wails/v2/cmd/wails@latest`
 
-## Building
+### macOS
+```bash
+wails build
+```
 
-To build a redistributable, production mode package, use `wails build`.
+### Windows (10/11 with ConPTY + WebView2)
+```powershell
+wails build -platform windows/amd64
+```
+
+### Ubuntu (22.04 / 24.04)
+Install GTK3 and WebKit2GTK development headers:
+```bash
+sudo apt-get update
+sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev build-essential
+wails build -platform linux/amd64 -tags webkit2_41
+```
+*(On older Ubuntu 20.04/22.04 using `libwebkit2gtk-4.0-dev`, omit `-tags webkit2_41`.)*

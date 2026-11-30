@@ -38,6 +38,14 @@ export function CreateSession(arg1) {
   return window['go']['main']['App']['CreateSession'](arg1);
 }
 
+export function CreateSessionWithOptions(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['CreateSessionWithOptions'](arg1, arg2, arg3, arg4);
+}
+
+export function GetAgentStatuses() {
+  return window['go']['main']['App']['GetAgentStatuses']();
+}
+
 export function GetBuildInfo() {
   return window['go']['main']['App']['GetBuildInfo']();
 }

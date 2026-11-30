@@ -95,9 +95,13 @@ export namespace main {
 	}
 	export class SessionInfo {
 	    id: string;
+	    kind: string;
 	    title: string;
 	    shell: string;
 	    cwd: string;
+	    command: string;
+	    status: string;
+	    createdAt: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new SessionInfo(source);
@@ -106,9 +110,38 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
+	        this.kind = source["kind"];
 	        this.title = source["title"];
 	        this.shell = source["shell"];
 	        this.cwd = source["cwd"];
+	        this.command = source["command"];
+	        this.status = source["status"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
+
+}
+
+export namespace terminal {
+	
+	export class AgentToolStatus {
+	    kind: string;
+	    name: string;
+	    binary: string;
+	    available: boolean;
+	    path: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AgentToolStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.binary = source["binary"];
+	        this.available = source["available"];
+	        this.path = source["path"];
 	    }
 	}
 

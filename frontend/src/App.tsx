@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { X, Terminal as TerminalIcon } from 'lucide-react';
+import { X, Terminal as TerminalIcon, Bot, Sparkles, AlertCircle } from 'lucide-react';
 import { TerminalView } from './components/TerminalView';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { BrewPanel } from './components/BrewPanel';
 import * as WailsApp from '../wailsjs/go/main/App';
-import { brew, main } from '../wailsjs/go/models';
-import { LayoutMode, TabInfo, ViewMode } from './types';
+import { brew, main, terminal } from '../wailsjs/go/models';
+import { LayoutMode, SessionKind, TabInfo, ViewMode } from './types';
 import { formatShortcut, isMacOS } from './utils/platform';
 import './App.css';
 
@@ -44,16 +44,30 @@ export function App() {
   const [sidebarVisible, setSidebarVisible] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<ViewMode>('terminal');
   const [layout, setLayout] = useState<LayoutMode>('single');
+  const [toastError, setToastError] = useState<string>('');
 
   const [brewStatus, setBrewStatus] = useState<brew.Status | null>(null);
   const [brewInstalled, setBrewInstalled] = useState<brew.BrewPackage[]>([]);
   const [brewLoading, setBrewLoading] = useState<boolean>(false);
   const [brewError, setBrewError] = useState<string>('');
   const [buildInfo, setBuildInfo] = useState<main.BuildInfo | null>(null);
+  const [agentStatuses, setAgentStatuses] = useState<terminal.AgentToolStatus[]>([]);
 
   const initializedRef = useRef(false);
   const tabsRef = useRef<TabInfo[]>([]);
   tabsRef.current = tabs;
+
+  const activeTab = useMemo(
+    () => tabs.find((t) => t.id === activeTabId) || tabs[0] || null,
+    [tabs, activeTabId]
+  );
+
+  const showToast = useCallback((msg: string) => {
+    setToastError(msg);
+    setTimeout(() => {
+      setToastError((cur) => (cur === msg ? '' : cur));
+    }, 5000);
+  }, []);
 
   const loadBrewData = useCallback(async () => {
     setBrewLoading(true);
@@ -74,24 +88,46 @@ export function App() {
     }
   }, []);
 
-  const handleNewTab = useCallback(async (cwd?: string) => {
-    try {
-      const session = await WailsApp.CreateSession(cwd || '');
-      const newTab: TabInfo = {
-        id: session.id,
-        title: session.title || 'Terminal',
-        shell: session.shell,
-        cwd: session.cwd,
-      };
-      setTabs((prev) => [...prev, newTab]);
-      setActiveTabId(session.id);
-      setViewMode('terminal');
-      return session.id;
-    } catch (err) {
-      console.error('Failed to create session:', err);
-      return null;
-    }
-  }, []);
+  const handleNewSession = useCallback(
+    async (
+      kind: SessionKind = 'shell',
+      cwd?: string,
+      title?: string,
+      initialCmd?: string
+    ) => {
+      try {
+        const targetCwd =
+          cwd !== undefined
+            ? cwd
+            : kind !== 'shell'
+            ? activeTab?.cwd || ''
+            : '';
+        const session = await WailsApp.CreateSessionWithOptions(
+          kind,
+          targetCwd,
+          title || '',
+          initialCmd || ''
+        );
+        const newTab: TabInfo = {
+          id: session.id,
+          kind: (session.kind as SessionKind) || kind,
+          title: session.title || 'Terminal',
+          shell: session.shell,
+          cwd: session.cwd,
+          command: session.command,
+          status: session.status,
+        };
+        setTabs((prev) => [...prev, newTab]);
+        setActiveTabId(session.id);
+        setViewMode('terminal');
+        return session.id;
+      } catch (err: any) {
+        showToast(String(err?.message || err));
+        return null;
+      }
+    },
+    [activeTab?.cwd, showToast]
+  );
 
   useEffect(() => {
     if (initializedRef.current) return;
@@ -101,25 +137,28 @@ export function App() {
     WailsApp.GetBuildInfo()
       .then(setBuildInfo)
       .catch(() => {});
+    WailsApp.GetAgentStatuses()
+      .then((list) => setAgentStatuses(list || []))
+      .catch(() => {});
 
     WailsApp.WSPort()
       .then((port) => setWsPort(port || 19876))
       .catch(() => setWsPort(19876))
       .finally(() => {
-        handleNewTab();
+        handleNewSession('shell', '');
       });
-  }, [handleNewTab, loadBrewData]);
+  }, [handleNewSession, loadBrewData]);
 
   const handleOpenFolder = useCallback(async () => {
     try {
       const dir = await WailsApp.SelectDirectory();
       if (dir) {
-        handleNewTab(dir);
+        handleNewSession('shell', dir);
       }
     } catch (err) {
       console.error('Failed to select directory:', err);
     }
-  }, [handleNewTab]);
+  }, [handleNewSession]);
 
   const handleToggleSidebar = useCallback(() => {
     setSidebarVisible((prev) => !prev);
@@ -137,13 +176,13 @@ export function App() {
       const remaining = currentTabs.filter((t) => t.id !== tabId);
       setTabs(remaining);
       if (remaining.length === 0) {
-        handleNewTab();
+        handleNewSession('shell', '');
       } else if (activeTabId === tabId) {
         const newIdx = Math.min(Math.max(closedIdx, 0), remaining.length - 1);
         setActiveTabId(remaining[newIdx].id);
       }
     },
-    [activeTabId, handleNewTab]
+    [activeTabId, handleNewSession]
   );
 
   const handleRenameTab = useCallback(async (tabId: string, newTitle: string) => {
@@ -167,7 +206,7 @@ export function App() {
 
       if (mod && key === 't') {
         e.preventDefault();
-        handleNewTab();
+        handleNewSession('shell');
       } else if (mod && key === 'w') {
         e.preventDefault();
         if (activeTabId) handleCloseTab(activeTabId);
@@ -223,12 +262,15 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isMac, tabs, activeTabId, handleNewTab, handleCloseTab, handleOpenFolder, handleToggleSidebar]);
-
-  const activeTab = useMemo(
-    () => tabs.find((t) => t.id === activeTabId) || tabs[0] || null,
-    [tabs, activeTabId]
-  );
+  }, [
+    isMac,
+    tabs,
+    activeTabId,
+    handleNewSession,
+    handleCloseTab,
+    handleOpenFolder,
+    handleToggleSidebar,
+  ]);
 
   const visibleTabIds = useMemo(
     () => getVisibleTabIds(tabs, activeTabId, layout),
@@ -237,6 +279,12 @@ export function App() {
 
   const effectiveLayoutClass =
     visibleTabIds.length <= 1 ? 'layout-single' : `layout-${layout}`;
+
+  const renderPaneIcon = (kind: SessionKind) => {
+    if (kind === 'claude') return <Bot size={11} className="kind-claude" />;
+    if (kind === 'antigravity') return <Sparkles size={11} className="kind-antigravity" />;
+    return <TerminalIcon size={11} />;
+  };
 
   return (
     <div className="app-shell">
@@ -249,15 +297,26 @@ export function App() {
         brewManager={brewStatus?.manager}
         isMac={isMac}
         buildInfo={buildInfo}
+        agentStatuses={agentStatuses}
         onChangeView={setViewMode}
         onChangeLayout={(mode) => {
           setLayout(mode);
           setViewMode('terminal');
         }}
         onToggleSidebar={handleToggleSidebar}
-        onNewTab={() => handleNewTab()}
+        onNewSession={(kind) => handleNewSession(kind)}
         onOpenFolder={handleOpenFolder}
       />
+
+      {toastError && (
+        <div className="app-toast error">
+          <AlertCircle size={14} />
+          <span>{toastError}</span>
+          <button onClick={() => setToastError('')}>
+            <X size={12} />
+          </button>
+        </div>
+      )}
 
       <div className="app-body">
         <Sidebar
@@ -269,12 +328,16 @@ export function App() {
           brewAvailable={Boolean(brewStatus?.available)}
           brewManager={brewStatus?.manager}
           isMac={isMac}
+          agentStatuses={agentStatuses}
           onSelect={(id) => {
             setActiveTabId(id);
             setViewMode('terminal');
           }}
           onClose={handleCloseTab}
-          onNew={() => handleNewTab()}
+          onNewSession={(kind, cwd) => handleNewSession(kind, cwd)}
+          onDuplicateSession={(tab) =>
+            handleNewSession(tab.kind, tab.cwd, `${getDisplayTitle(tab)} (2)`)
+          }
           onOpenFolder={handleOpenFolder}
           onRename={handleRenameTab}
           onOpenBrew={() => setViewMode('brew')}
@@ -304,8 +367,13 @@ export function App() {
                       {showPaneHeader && (
                         <div className="pane-header">
                           <div className="pane-header-title">
-                            <TerminalIcon size={11} />
+                            {renderPaneIcon(tab.kind)}
                             <span>{getDisplayTitle(tab)}</span>
+                            <span className={`session-kind-tag ${tab.kind}`}>
+                              {tab.kind === 'antigravity'
+                                ? 'AGY'
+                                : tab.kind.toUpperCase()}
+                            </span>
                           </div>
                           <button
                             className="pane-header-close"
@@ -336,7 +404,11 @@ export function App() {
               <div className="status-left">
                 <span className="status-pill">
                   <span className="status-dot" />
-                  {activeTab?.shell
+                  {activeTab?.kind && activeTab.kind !== 'shell'
+                    ? activeTab.kind === 'antigravity'
+                      ? 'Antigravity'
+                      : 'Claude Code'
+                    : activeTab?.shell
                     ? activeTab.shell.split(/[\\/]/).pop()
                     : isMac
                     ? 'zsh'
@@ -349,7 +421,7 @@ export function App() {
                 )}
               </div>
               <div className="status-right">
-                <span className="status-hint">{formatShortcut(isMac, 'T')} New</span>
+                <span className="status-hint">{formatShortcut(isMac, 'T')} Shell</span>
                 <span className="status-hint">{formatShortcut(isMac, 'D')} Split</span>
                 <span className="status-hint">{formatShortcut(isMac, 'B')} Packages</span>
                 <span className="status-hint">
@@ -376,6 +448,9 @@ export function App() {
               listError={brewError}
               onRefresh={loadBrewData}
               onOpenTerminal={() => setViewMode('terminal')}
+              onRunInTerminal={(cmd, title) =>
+                handleNewSession('shell', activeTab?.cwd || '', title, cmd)
+              }
             />
           )}
         </main>

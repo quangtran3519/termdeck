@@ -9,9 +9,11 @@ import {
   Columns2,
   Rows2,
   Grid2x2,
+  Bot,
+  Sparkles,
 } from 'lucide-react';
-import { main } from '../../wailsjs/go/models';
-import { LayoutMode, ViewMode } from '../types';
+import { main, terminal } from '../../wailsjs/go/models';
+import { LayoutMode, SessionKind, ViewMode } from '../types';
 import { formatShortPath, formatShortcut } from '../utils/platform';
 
 interface TopBarProps {
@@ -23,10 +25,11 @@ interface TopBarProps {
   brewManager?: string;
   isMac: boolean;
   buildInfo: main.BuildInfo | null;
+  agentStatuses: terminal.AgentToolStatus[];
   onChangeView: (view: ViewMode) => void;
   onChangeLayout: (mode: LayoutMode) => void;
   onToggleSidebar: () => void;
-  onNewTab: () => void;
+  onNewSession: (kind: SessionKind) => void;
   onOpenFolder: () => void;
 }
 
@@ -39,10 +42,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   brewManager = 'brew',
   isMac,
   buildInfo,
+  agentStatuses,
   onChangeView,
   onChangeLayout,
   onToggleSidebar,
-  onNewTab,
+  onNewSession,
   onOpenFolder,
 }) => {
   const versionTitle = buildInfo
@@ -50,7 +54,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         buildInfo.platform ? ` · ${buildInfo.platform}/${buildInfo.arch}` : ''
       }${buildInfo.buildTime ? ` · ${buildInfo.buildTime}` : ''})`
     : 'TermDeck';
-  const pkgLabel = brewManager === 'winget' ? 'Winget Tools' : 'Brew Tools';
+
+  const pkgLabel =
+    brewManager === 'winget'
+      ? 'Winget'
+      : brewManager === 'apt'
+      ? 'Apt Tools'
+      : 'Brew Tools';
+
+  const claudeAgent = agentStatuses.find((a) => a.kind === 'claude');
+  const agyAgent = agentStatuses.find((a) => a.kind === 'antigravity');
 
   return (
     <header className="topbar">
@@ -85,7 +98,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onChangeView('terminal')}
           >
             <TerminalIcon size={13} />
-            <span>Terminal</span>
+            <span>Sessions</span>
           </button>
           <button
             className={`view-pill ${viewMode === 'brew' ? 'active' : ''}`}
@@ -145,12 +158,38 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         <button
+          className="topbar-btn agent-claude"
+          onClick={() => onNewSession('claude')}
+          title={
+            claudeAgent?.available
+              ? `Launch Claude Code in current workspace (${claudeAgent.path})`
+              : 'Launch Claude Code (claude CLI)'
+          }
+        >
+          <Bot size={13} />
+          <span>Claude</span>
+        </button>
+
+        <button
+          className="topbar-btn agent-antigravity"
+          onClick={() => onNewSession('antigravity')}
+          title={
+            agyAgent?.available
+              ? `Launch Antigravity in current workspace (${agyAgent.path})`
+              : 'Launch Antigravity (agy CLI)'
+          }
+        >
+          <Sparkles size={13} />
+          <span>Antigravity</span>
+        </button>
+
+        <button
           className="topbar-btn primary"
-          onClick={onNewTab}
-          title={`New Session (${formatShortcut(isMac, 'T')})`}
+          onClick={() => onNewSession('shell')}
+          title={`New Shell Session (${formatShortcut(isMac, 'T')})`}
         >
           <Plus size={14} />
-          <span>New Tab</span>
+          <span>Shell</span>
         </button>
       </div>
     </header>

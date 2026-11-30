@@ -50,12 +50,29 @@ type App struct {
 	brewMu   sync.Mutex
 }
 
-// SessionInfo is returned by ListSessions
+// SessionInfo is returned by CreateSession and ListSessions
 type SessionInfo struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Shell string `json:"shell"`
-	Cwd   string `json:"cwd"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Title     string `json:"title"`
+	Shell     string `json:"shell"`
+	Cwd       string `json:"cwd"`
+	Command   string `json:"command"`
+	Status    string `json:"status"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+func toSessionInfo(info terminal.SessionInfo) SessionInfo {
+	return SessionInfo{
+		ID:        info.ID,
+		Kind:      string(info.Kind),
+		Title:     info.Title,
+		Shell:     info.Shell,
+		Cwd:       info.Cwd,
+		Command:   info.Command,
+		Status:    info.Status,
+		CreatedAt: info.CreatedAt,
+	}
 }
 
 // NewApp creates a new App application instance
@@ -107,19 +124,37 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 }
 
-// CreateSession creates a new terminal session
+// CreateSession creates a new shell terminal session.
 func (a *App) CreateSession(cwd string) (SessionInfo, error) {
-	s, err := a.mgr.Create("", cwd)
+	return a.CreateSessionWithOptions(string(terminal.KindShell), cwd, "", "")
+}
+
+// CreateSessionWithOptions creates a shell, Claude Code, Antigravity, or custom command session.
+func (a *App) CreateSessionWithOptions(kind, cwd, title, initialCmd string) (SessionInfo, error) {
+	sessionKind := terminal.SessionKind(kind)
+	if sessionKind == "" {
+		sessionKind = terminal.KindShell
+	}
+
+	resolvedCmd := initialCmd
+	if resolvedCmd == "" && (sessionKind == terminal.KindClaude || sessionKind == terminal.KindAntigravity) {
+		cmd, err := terminal.BuildAgentLaunchCommand(sessionKind)
+		if err != nil {
+			return SessionInfo{}, err
+		}
+		resolvedCmd = cmd
+	}
+
+	s, err := a.mgr.CreateWithOptions(sessionKind, "", cwd, title, resolvedCmd)
 	if err != nil {
 		return SessionInfo{}, err
 	}
-	info := s.Info()
-	return SessionInfo{
-		ID:    info.ID,
-		Title: info.Title,
-		Shell: info.Shell,
-		Cwd:   info.Cwd,
-	}, nil
+	return toSessionInfo(s.Info()), nil
+}
+
+// GetAgentStatuses returns installation status for Claude Code and Antigravity CLIs.
+func (a *App) GetAgentStatuses() []terminal.AgentToolStatus {
+	return terminal.GetAgentStatuses()
 }
 
 // CloseSession closes a terminal session
@@ -132,12 +167,7 @@ func (a *App) ListSessions() []SessionInfo {
 	list := a.mgr.List()
 	result := make([]SessionInfo, len(list))
 	for i, info := range list {
-		result[i] = SessionInfo{
-			ID:    info.ID,
-			Title: info.Title,
-			Shell: info.Shell,
-			Cwd:   info.Cwd,
-		}
+		result[i] = toSessionInfo(info)
 	}
 	return result
 }

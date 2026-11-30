@@ -21,8 +21,13 @@ func NewManager() *Manager {
 
 // Create creates a new terminal session.
 func (m *Manager) Create(shell, cwd string) (*Session, error) {
+	return m.CreateWithOptions(KindShell, shell, cwd, "", "")
+}
+
+// CreateWithOptions creates a new terminal session with explicit kind, title, and startup command.
+func (m *Manager) CreateWithOptions(kind SessionKind, shell, cwd, title, initialCmd string) (*Session, error) {
 	id := uuid.New().String()
-	s, err := New(id, shell, cwd)
+	s, err := NewWithOptions(id, kind, shell, cwd, title, initialCmd)
 	if err != nil {
 		return nil, err
 	}

@@ -25,6 +25,7 @@ interface BrewPanelProps {
   listError: string;
   onRefresh: () => Promise<void>;
   onOpenTerminal: () => void;
+  onRunInTerminal: (cmd: string, title: string) => void;
 }
 
 type BrewTab = 'installed' | 'recommended' | 'search';
@@ -77,6 +78,26 @@ const WINGET_RECOMMENDED_TOOLS: RecommendedTool[] = [
   { name: 'Docker.DockerDesktop', kind: 'formula', category: 'Containers', description: 'Docker Desktop for Windows' },
 ];
 
+const APT_RECOMMENDED_TOOLS: RecommendedTool[] = [
+  { name: 'ripgrep', kind: 'formula', category: 'CLI', description: 'Ultra-fast recursive regex search (rg)' },
+  { name: 'fd-find', kind: 'formula', category: 'CLI', description: 'Simple, fast alternative to find' },
+  { name: 'fzf', kind: 'formula', category: 'CLI', description: 'Interactive command-line fuzzy finder' },
+  { name: 'jq', kind: 'formula', category: 'CLI', description: 'Lightweight JSON processor & formatter' },
+  { name: 'bat', kind: 'formula', category: 'CLI', description: 'cat clone with syntax highlighting' },
+  { name: 'tmux', kind: 'formula', category: 'Workflow', description: 'Terminal multiplexer for persistent sessions' },
+  { name: 'neovim', kind: 'formula', category: 'Editor', description: 'Extensible Vim-based code editor' },
+  { name: 'git', kind: 'formula', category: 'Git', description: 'Distributed version control system' },
+  { name: 'gh', kind: 'formula', category: 'Git', description: 'Official GitHub CLI tool' },
+  { name: 'htop', kind: 'formula', category: 'System', description: 'Interactive terminal process viewer' },
+  { name: 'curl', kind: 'formula', category: 'CLI', description: 'Command-line data transfer tool' },
+  { name: 'wget', kind: 'formula', category: 'CLI', description: 'Internet file retriever' },
+  { name: 'build-essential', kind: 'formula', category: 'Build', description: 'GCC/G++ compiler & make toolchain' },
+  { name: 'nodejs', kind: 'formula', category: 'Runtime', description: 'Node.js JavaScript runtime' },
+  { name: 'golang-go', kind: 'formula', category: 'Runtime', description: 'Go programming language compiler' },
+  { name: 'python3', kind: 'formula', category: 'Runtime', description: 'Python 3 interpreter' },
+  { name: 'docker.io', kind: 'formula', category: 'Containers', description: 'Docker container runtime' },
+];
+
 export const BrewPanel: React.FC<BrewPanelProps> = ({
   status,
   installed,
@@ -84,6 +105,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
   listError,
   onRefresh,
   onOpenTerminal,
+  onRunInTerminal,
 }) => {
   const [activeTab, setActiveTab] = useState<BrewTab>('installed');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
@@ -205,8 +227,29 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
   };
 
   const isWinget = status?.manager === 'winget';
-  const recommendedList = isWinget ? WINGET_RECOMMENDED_TOOLS : RECOMMENDED_TOOLS;
-  const managerTitle = isWinget ? 'Winget Package Manager' : 'Homebrew Package Manager';
+  const isApt = status?.manager === 'apt';
+  const recommendedList = isWinget
+    ? WINGET_RECOMMENDED_TOOLS
+    : isApt
+    ? APT_RECOMMENDED_TOOLS
+    : RECOMMENDED_TOOLS;
+  const managerTitle = isWinget
+    ? 'Winget Package Manager'
+    : isApt
+    ? 'Ubuntu Apt Package Manager'
+    : 'Homebrew Package Manager';
+
+  const buildTerminalCommand = (action: 'install' | 'upgrade' | 'uninstall', name: string, kind: string) => {
+    if (isWinget) {
+      return `winget ${action} --id ${name} --exact`;
+    }
+    if (isApt) {
+      const aptAct = action === 'uninstall' ? 'remove' : action === 'upgrade' ? 'install' : 'install';
+      return `sudo apt-get update && sudo apt-get ${aptAct} -y ${name}`;
+    }
+    const flag = kind === 'cask' ? '--cask ' : '';
+    return `brew ${action} ${flag}${name}`;
+  };
 
   return (
     <div className="brew-panel">
@@ -221,7 +264,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
               <h1 className="brew-title">{managerTitle}</h1>
               <p className="brew-subtitle">
                 {status?.available
-                  ? `${status.version || (isWinget ? 'winget' : 'Homebrew')} · ${status.path}`
+                  ? `${status.version || (isWinget ? 'winget' : isApt ? 'apt-get' : 'Homebrew')} · ${status.path}`
                   : status?.error || 'Package manager not found'}
               </p>
             </div>
@@ -331,7 +374,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                 >
                   All ({installed.length})
                 </button>
-                {!isWinget && (
+                {!isWinget && !isApt && (
                   <>
                     <button
                       className={`kind-pill ${kindFilter === 'formula' ? 'active' : ''}`}
@@ -422,11 +465,11 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
         {activeTab === 'recommended' && (
           <div className="brew-grid">
             {recommendedList.map((tool) => {
+              const actionKind = isWinget ? 'winget' : isApt ? 'apt' : tool.kind;
               const existing =
-                installedMap.get(`${isWinget ? 'winget' : tool.kind}:${tool.name}`) ||
+                installedMap.get(`${actionKind}:${tool.name}`) ||
                 installedMap.get(tool.name);
               const isBusy = activeJob?.name === tool.name;
-              const actionKind = isWinget ? 'winget' : tool.kind;
               return (
                 <div key={tool.name} className="brew-pkg-card recommended">
                   <div className="brew-pkg-top">
@@ -459,18 +502,32 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                         <span>Upgrade</span>
                       </button>
                     ) : (
-                      <button
-                        className="brew-card-btn primary"
-                        disabled={!!activeJob}
-                        onClick={() => runPackageAction('install', tool.name, actionKind)}
-                      >
-                        {isBusy ? (
-                          <Loader2 size={12} className="spin" />
-                        ) : (
-                          <Download size={12} />
-                        )}
-                        <span>Install</span>
-                      </button>
+                      <>
+                        <button
+                          className="brew-card-btn primary"
+                          disabled={!!activeJob}
+                          onClick={() => runPackageAction('install', tool.name, actionKind)}
+                        >
+                          {isBusy ? (
+                            <Loader2 size={12} className="spin" />
+                          ) : (
+                            <Download size={12} />
+                          )}
+                          <span>Install</span>
+                        </button>
+                        <button
+                          className="brew-card-btn"
+                          onClick={() =>
+                            onRunInTerminal(
+                              buildTerminalCommand('install', tool.name, actionKind),
+                              `Install ${tool.name}`
+                            )
+                          }
+                          title="Run install in interactive TermDeck terminal"
+                        >
+                          <TerminalIcon size={12} />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -508,11 +565,11 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                 {searchResults.formulae.length > 0 && (
                   <div className="brew-section">
                     <h3 className="brew-section-title">
-                      {isWinget ? 'Packages' : 'Formulae'} ({searchResults.formulae.length})
+                      {isWinget || isApt ? 'Packages' : 'Formulae'} ({searchResults.formulae.length})
                     </h3>
                     <div className="brew-grid">
                       {searchResults.formulae.map((pkg) => {
-                        const pkgKind = pkg.kind || (isWinget ? 'winget' : 'formula');
+                        const pkgKind = pkg.kind || (isWinget ? 'winget' : isApt ? 'apt' : 'formula');
                         const existing =
                           installedMap.get(`${pkgKind}:${pkg.name}`) ||
                           installedMap.get(pkg.name);

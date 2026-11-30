@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Plus,
   X,
@@ -8,9 +8,13 @@ import {
   Shield,
   Package,
   ChevronRight,
+  Bot,
+  Sparkles,
+  Copy,
 } from 'lucide-react';
 import * as WailsApp from '../../wailsjs/go/main/App';
-import { TabInfo, ViewMode } from '../types';
+import { terminal } from '../../wailsjs/go/models';
+import { SessionKind, TabInfo, ViewMode } from '../types';
 import { formatShortPath, formatShortcut } from '../utils/platform';
 
 interface ClaudeStatus {
@@ -33,13 +37,39 @@ interface SidebarProps {
   brewAvailable: boolean;
   brewManager?: string;
   isMac: boolean;
+  agentStatuses: terminal.AgentToolStatus[];
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
-  onNew: (cwd?: string) => void;
+  onNewSession: (kind: SessionKind, cwd?: string) => void;
+  onDuplicateSession: (tab: TabInfo) => void;
   onOpenFolder: () => void;
   onRename: (id: string, title: string) => void;
   onOpenBrew: () => void;
 }
+
+type SessionFilter = 'all' | SessionKind;
+
+const kindBadgeLabel = (kind: SessionKind) => {
+  switch (kind) {
+    case 'claude':
+      return 'CLAUDE';
+    case 'antigravity':
+      return 'AGY';
+    default:
+      return 'SHELL';
+  }
+};
+
+const renderKindIcon = (kind: SessionKind) => {
+  switch (kind) {
+    case 'claude':
+      return <Bot size={13} className="sidebar-item-icon kind-claude" />;
+    case 'antigravity':
+      return <Sparkles size={13} className="sidebar-item-icon kind-antigravity" />;
+    default:
+      return <TerminalIcon size={13} className="sidebar-item-icon kind-shell" />;
+  }
+};
 
 export const Sidebar: React.FC<SidebarProps> = ({
   tabs,
@@ -50,15 +80,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
   brewAvailable,
   brewManager = 'brew',
   isMac,
+  agentStatuses,
   onSelect,
   onClose,
-  onNew,
+  onNewSession,
+  onDuplicateSession,
   onOpenFolder,
   onRename,
   onOpenBrew,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
+  const [filterKind, setFilterKind] = useState<SessionFilter>('all');
+  const [searchText, setSearchText] = useState('');
   const [claudeStatus, setClaudeStatus] = useState<ClaudeStatus | null>(null);
   const [claudeLoading, setClaudeLoading] = useState(false);
   const [claudeMessage, setClaudeMessage] = useState('');
@@ -124,35 +158,148 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return 'Terminal';
   };
 
+  const filteredTabs = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return tabs.filter((tab) => {
+      if (filterKind !== 'all' && tab.kind !== filterKind) return false;
+      if (
+        q &&
+        !tab.title.toLowerCase().includes(q) &&
+        !tab.cwd.toLowerCase().includes(q) &&
+        !tab.kind.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [tabs, filterKind, searchText]);
+
+  const counts = useMemo(() => {
+    return {
+      shell: tabs.filter((t) => t.kind === 'shell').length,
+      claude: tabs.filter((t) => t.kind === 'claude').length,
+      antigravity: tabs.filter((t) => t.kind === 'antigravity').length,
+    };
+  }, [tabs]);
+
   if (!visible) {
     return null;
   }
 
+  const claudeReady = agentStatuses.find((a) => a.kind === 'claude')?.available;
+  const agyReady = agentStatuses.find((a) => a.kind === 'antigravity')?.available;
+
+  const pkgTitle =
+    brewManager === 'winget'
+      ? 'Winget'
+      : brewManager === 'apt'
+      ? 'Ubuntu Apt'
+      : 'Homebrew';
+
   return (
     <aside className="sidebar">
+      {/* Quick Launch Strip for Shell, Claude, Antigravity */}
+      <div className="sidebar-launchers">
+        <button
+          className="launcher-chip shell"
+          onClick={() => onNewSession('shell')}
+          title={`New Shell (${formatShortcut(isMac, 'T')})`}
+        >
+          <TerminalIcon size={12} />
+          <span>+ Shell</span>
+        </button>
+        <button
+          className="launcher-chip claude"
+          onClick={() => onNewSession('claude')}
+          title={
+            claudeReady
+              ? 'New Claude Code session in active workspace'
+              : 'Claude CLI not found yet (click to check)'
+          }
+        >
+          <Bot size={12} />
+          <span>+ Claude</span>
+          <span className={`cli-dot ${claudeReady ? 'ready' : 'missing'}`} />
+        </button>
+        <button
+          className="launcher-chip antigravity"
+          onClick={() => onNewSession('antigravity')}
+          title={
+            agyReady
+              ? 'New Antigravity session in active workspace'
+              : 'Antigravity CLI (agy) not found yet'
+          }
+        >
+          <Sparkles size={12} />
+          <span>+ Agy</span>
+          <span className={`cli-dot ${agyReady ? 'ready' : 'missing'}`} />
+        </button>
+      </div>
+
+      {/* Filter pills & search */}
       <div className="sidebar-section-header">
         <span className="sidebar-title">Sessions ({tabs.length})</span>
         <button
           className="sidebar-mini-btn"
-          onClick={() => onNew()}
-          title="New Session (⌘T)"
+          onClick={() => onNewSession('shell')}
+          title={`New Session (${formatShortcut(isMac, 'T')})`}
         >
           <Plus size={13} />
         </button>
       </div>
 
+      <div className="sidebar-filters">
+        <button
+          className={`filter-chip ${filterKind === 'all' ? 'active' : ''}`}
+          onClick={() => setFilterKind('all')}
+        >
+          All
+        </button>
+        <button
+          className={`filter-chip ${filterKind === 'shell' ? 'active' : ''}`}
+          onClick={() => setFilterKind('shell')}
+        >
+          Shell {counts.shell > 0 ? `(${counts.shell})` : ''}
+        </button>
+        <button
+          className={`filter-chip ${filterKind === 'claude' ? 'active' : ''}`}
+          onClick={() => setFilterKind('claude')}
+        >
+          Claude {counts.claude > 0 ? `(${counts.claude})` : ''}
+        </button>
+        <button
+          className={`filter-chip ${filterKind === 'antigravity' ? 'active' : ''}`}
+          onClick={() => setFilterKind('antigravity')}
+        >
+          Agy {counts.antigravity > 0 ? `(${counts.antigravity})` : ''}
+        </button>
+      </div>
+
+      {tabs.length > 3 && (
+        <div className="sidebar-search-wrap">
+          <input
+            type="text"
+            className="sidebar-search-input"
+            placeholder="Filter sessions..."
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+          />
+        </div>
+      )}
+
       <div className="sidebar-list">
-        {tabs.map((tab, idx) => {
+        {filteredTabs.map((tab) => {
+          const globalIdx = tabs.findIndex((t) => t.id === tab.id);
           const isActive = tab.id === activeTabId && viewMode === 'terminal';
           return (
             <div
               key={tab.id}
-              className={`sidebar-item ${isActive ? 'active' : ''}`}
+              className={`sidebar-item kind-${tab.kind} ${isActive ? 'active' : ''}`}
               onClick={() => onSelect(tab.id)}
               onDoubleClick={() => handleDoubleClick(tab)}
             >
               <span className={`session-dot ${isActive ? 'active' : ''}`} />
-              <TerminalIcon size={13} className="sidebar-item-icon" />
+              {renderKindIcon(tab.kind)}
               <div className="sidebar-item-meta">
                 {editingId === tab.id ? (
                   <input
@@ -169,37 +316,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   />
                 ) : (
                   <>
-                    <span className="sidebar-item-title" title={tab.cwd}>
-                      {getDisplayTitle(tab)}
-                    </span>
+                    <div className="sidebar-item-title-row">
+                      <span className="sidebar-item-title" title={tab.cwd}>
+                        {getDisplayTitle(tab)}
+                      </span>
+                      <span className={`session-kind-tag ${tab.kind}`}>
+                        {kindBadgeLabel(tab.kind)}
+                      </span>
+                    </div>
                     <span className="sidebar-item-cwd" title={tab.cwd}>
                       {formatShortPath(tab.cwd)}
                     </span>
                   </>
                 )}
               </div>
-              {idx < 9 && (
+              {globalIdx >= 0 && globalIdx < 9 && (
                 <span className="sidebar-shortcut">
-                  {isMac ? `⌘${idx + 1}` : `Alt+${idx + 1}`}
+                  {isMac ? `⌘${globalIdx + 1}` : `Alt+${globalIdx + 1}`}
                 </span>
               )}
-              <button
-                className="sidebar-item-close"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClose(tab.id);
-                }}
-                title={`Close Session (${formatShortcut(isMac, 'W')})`}
-              >
-                <X size={12} />
-              </button>
+              <div className="sidebar-item-actions">
+                <button
+                  className="sidebar-item-action"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDuplicateSession(tab);
+                  }}
+                  title="Clone session in same folder"
+                >
+                  <Copy size={11} />
+                </button>
+                <button
+                  className="sidebar-item-close"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClose(tab.id);
+                  }}
+                  title={`Close Session (${formatShortcut(isMac, 'W')})`}
+                >
+                  <X size={12} />
+                </button>
+              </div>
             </div>
           );
         })}
       </div>
 
       <div className="sidebar-bottom">
-        {/* Package manager quick card */}
         <button
           className={`sidebar-brew-card ${viewMode === 'brew' ? 'active' : ''}`}
           onClick={onOpenBrew}
@@ -210,9 +373,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Package size={14} />
             </div>
             <div className="brew-card-text">
-              <span className="brew-card-title">
-                {brewManager === 'winget' ? 'Winget' : 'Homebrew'}
-              </span>
+              <span className="brew-card-title">{pkgTitle}</span>
               <span className="brew-card-sub">
                 {brewAvailable ? `${brewCount} packages` : 'Not detected'}
               </span>
@@ -221,7 +382,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <ChevronRight size={14} className="brew-card-arrow" />
         </button>
 
-        {/* Claude credentials card */}
         <div className="sidebar-claude-card">
           <div className="sidebar-claude-header">
             <div className="sidebar-claude-title">
@@ -278,15 +438,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* Footer quick actions */}
         <div className="sidebar-footer">
           <button
             className="sidebar-action-btn"
-            onClick={() => onNew()}
-            title={`New Session (${formatShortcut(isMac, 'T')})`}
+            onClick={() => onNewSession('shell')}
+            title={`New Shell (${formatShortcut(isMac, 'T')})`}
           >
             <Plus size={14} />
-            <span>New Session</span>
+            <span>New Shell</span>
           </button>
           <button
             className="sidebar-action-btn"

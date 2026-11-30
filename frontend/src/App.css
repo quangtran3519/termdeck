@@ -255,6 +255,225 @@ body,
   color: #ffffff;
 }
 
+.topbar-btn.agent-claude {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.32);
+  color: #fbbf24;
+}
+
+.topbar-btn.agent-claude:hover {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fde68a;
+}
+
+.topbar-btn.agent-antigravity {
+  background: rgba(168, 85, 247, 0.13);
+  border-color: rgba(168, 85, 247, 0.34);
+  color: #d8b4fe;
+}
+
+.topbar-btn.agent-antigravity:hover {
+  background: rgba(168, 85, 247, 0.24);
+  color: #f3e8ff;
+}
+
+.app-toast.error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: rgba(247, 118, 142, 0.14);
+  border-bottom: 1px solid rgba(247, 118, 142, 0.35);
+  color: #fecdd3;
+  font-size: 12px;
+}
+
+.app-toast.error button {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+}
+
+/* Sidebar Launchers & Filters */
+.sidebar-launchers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  padding: 10px 8px 4px;
+}
+
+.launcher-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 5px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.launcher-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.launcher-chip.claude {
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.24);
+  background: rgba(245, 158, 11, 0.07);
+}
+
+.launcher-chip.antigravity {
+  color: #c084fc;
+  border-color: rgba(168, 85, 247, 0.24);
+  background: rgba(168, 85, 247, 0.07);
+}
+
+.cli-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.cli-dot.ready {
+  background: var(--green);
+}
+
+.cli-dot.missing {
+  background: var(--text-muted);
+}
+
+.sidebar-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 6px;
+}
+
+.filter-chip {
+  flex: 1;
+  padding: 3px 5px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.filter-chip:hover {
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+}
+
+.filter-chip.active {
+  background: var(--bg-elevated);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.sidebar-search-wrap {
+  padding: 0 8px 6px;
+}
+
+.sidebar-search-input {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-chrome);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.sidebar-search-input:focus {
+  border-color: var(--accent);
+}
+
+.sidebar-item-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.session-kind-tag {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  letter-spacing: 0.3px;
+  flex-shrink: 0;
+}
+
+.session-kind-tag.shell {
+  background: rgba(122, 162, 247, 0.14);
+  color: var(--accent);
+}
+
+.session-kind-tag.claude {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fbbf24;
+}
+
+.session-kind-tag.antigravity {
+  background: rgba(168, 85, 247, 0.18);
+  color: #d8b4fe;
+}
+
+.kind-claude {
+  color: #fbbf24 !important;
+}
+
+.kind-antigravity {
+  color: #c084fc !important;
+}
+
+.sidebar-item-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.sidebar-item:hover .sidebar-item-actions {
+  display: flex;
+}
+
+.sidebar-item-action {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+
+.sidebar-item-action:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
 /* Sidebar */
 .sidebar {
   display: flex;
@@ -424,7 +643,7 @@ body,
   border: none;
   color: var(--text-muted);
   cursor: pointer;
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: center;
   width: 18px;

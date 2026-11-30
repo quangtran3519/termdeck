@@ -60,6 +60,23 @@ BurntSushi ripgrep    BurntSushi.ripgrep     14.1.1   winget
 	}
 }
 
+func TestParseDpkgAndAptSearch(t *testing.T) {
+	dpkgOut := "git\t1:2.43.0-1\tii \nremoved-pkg\t1.0\trc \nripgrep\t14.1.0\tii \n"
+	pkgs := parseDpkgQueryOutput(dpkgOut)
+	if len(pkgs) != 2 {
+		t.Fatalf("expected 2 installed apt packages, got %d", len(pkgs))
+	}
+	if pkgs[0].Name != "git" || pkgs[0].Kind != KindApt {
+		t.Fatalf("unexpected first apt pkg: %+v", pkgs[0])
+	}
+
+	searchOut := "ripgrep - recursively searches directories for a regex pattern\nugrep - faster grep\n"
+	found := parseAptSearchOutput(searchOut)
+	if len(found) != 2 || found[0].Name != "ripgrep" {
+		t.Fatalf("unexpected apt search results: %+v", found)
+	}
+}
+
 func TestRunActionValidation(t *testing.T) {
 	if err := RunAction(context.Background(), "rm", "git", KindFormula, nil); err == nil {
 		t.Fatal("expected unsupported action error")

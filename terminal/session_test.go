@@ -93,3 +93,22 @@ func TestWebSocketReplayAndIO(t *testing.T) {
 		received.Write(msg)
 	}
 }
+
+func TestCreateWithOptionsAndAgents(t *testing.T) {
+	mgr := NewManager()
+	defer mgr.CloseAll()
+
+	s, err := mgr.CreateWithOptions(KindClaude, "/bin/sh", t.TempDir(), "My Claude", "echo AGENT_SESSION")
+	if err != nil {
+		t.Fatalf("CreateWithOptions failed: %v", err)
+	}
+	info := s.Info()
+	if info.Kind != KindClaude || info.Title != "My Claude" || info.Status != "running" {
+		t.Fatalf("unexpected session info: %+v", info)
+	}
+
+	statuses := GetAgentStatuses()
+	if len(statuses) != 2 {
+		t.Fatalf("expected 2 agent tool statuses, got %d", len(statuses))
+	}
+}

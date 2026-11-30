@@ -3,9 +3,11 @@
 package terminal
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/creack/pty"
 )
@@ -40,19 +42,56 @@ func defaultCwd(cwd string) string {
 	return "/"
 }
 
-func startPTY(shell, cwd string) (ptyBackend, string, string, error) {
+func enrichedUnixEnv() []string {
+	home, _ := os.UserHomeDir()
+	extraDirs := []string{"/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin"}
+	if home != "" {
+		extraDirs = append([]string{
+			filepath.Join(home, ".local", "bin"),
+			filepath.Join(home, ".npm-global", "bin"),
+		}, extraDirs...)
+	}
+	extraPrefix := strings.Join(extraDirs, ":")
+
+	env := os.Environ()
+	out := make([]string, 0, len(env)+3)
+	hasPath := false
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "PATH=") {
+			hasPath = true
+			out = append(out, "PATH="+extraPrefix+":"+strings.TrimPrefix(kv, "PATH="))
+		} else {
+			out = append(out, kv)
+		}
+	}
+	if !hasPath {
+		out = append(out, "PATH="+extraPrefix+":/usr/bin:/bin")
+	}
+	out = append(out, "TERM=xterm-256color", "COLORTERM=truecolor")
+	return out
+}
+
+func startPTY(shell, cwd, initialCmd string) (ptyBackend, string, string, error) {
 	resolvedShell := defaultShell(shell)
 	resolvedCwd := defaultCwd(cwd)
 
 	base := filepath.Base(resolvedShell)
 	var args []string
-	if base == "zsh" || base == "bash" {
+	if strings.TrimSpace(initialCmd) != "" {
+		cmdLine := fmt.Sprintf("%s; exec %s", initialCmd, quotePosixSingle(resolvedShell))
+		if base == "zsh" || base == "bash" {
+			cmdLine = fmt.Sprintf("%s; exec %s -l", initialCmd, quotePosixSingle(resolvedShell))
+			args = []string{"-il", "-c", cmdLine}
+		} else {
+			args = []string{"-i", "-c", cmdLine}
+		}
+	} else if base == "zsh" || base == "bash" {
 		args = []string{"--login"}
 	}
 
 	cmd := exec.Command(resolvedShell, args...)
 	cmd.Dir = resolvedCwd
-	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	cmd.Env = enrichedUnixEnv()
 
 	ptx, err := pty.Start(cmd)
 	if err != nil {

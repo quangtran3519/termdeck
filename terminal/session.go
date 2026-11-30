@@ -5,6 +5,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type ptyBackend interface {
@@ -14,41 +15,70 @@ type ptyBackend interface {
 
 // SessionInfo holds metadata about a terminal session.
 type SessionInfo struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Shell string `json:"shell"`
-	Cwd   string `json:"cwd"`
+	ID        string      `json:"id"`
+	Kind      SessionKind `json:"kind"`
+	Title     string      `json:"title"`
+	Shell     string      `json:"shell"`
+	Cwd       string      `json:"cwd"`
+	Command   string      `json:"command"`
+	Status    string      `json:"status"`
+	CreatedAt int64       `json:"createdAt"`
 }
 
 const maxHistoryBytes = 64 * 1024
 
 // Session represents a PTY terminal session.
 type Session struct {
-	id      string
-	title   string
-	shell   string
-	cwd     string
-	pty     ptyBackend
-	closed  atomic.Bool
-	mu      sync.RWMutex
-	readers []chan []byte
-	history []byte
+	id        string
+	kind      SessionKind
+	title     string
+	shell     string
+	cwd       string
+	command   string
+	createdAt int64
+	pty       ptyBackend
+	closed    atomic.Bool
+	mu        sync.RWMutex
+	readers   []chan []byte
+	history   []byte
 }
 
-// New creates a new PTY session.
+// New creates a new shell PTY session.
 func New(id, shell, cwd string) (*Session, error) {
-	backend, resolvedShell, resolvedCwd, err := startPTY(shell, cwd)
+	return NewWithOptions(id, KindShell, shell, cwd, "", "")
+}
+
+// NewWithOptions creates a new PTY session with explicit kind, title, and optional startup command.
+func NewWithOptions(id string, kind SessionKind, shell, cwd, title, initialCmd string) (*Session, error) {
+	if kind == "" {
+		kind = KindShell
+	}
+	if title == "" {
+		switch kind {
+		case KindClaude:
+			title = "Claude Code"
+		case KindAntigravity:
+			title = "Antigravity"
+		default:
+			title = "Terminal"
+		}
+	}
+
+	backend, resolvedShell, resolvedCwd, err := startPTY(shell, cwd, initialCmd)
 	if err != nil {
 		return nil, err
 	}
 
 	s := &Session{
-		id:      id,
-		title:   "Terminal",
-		shell:   resolvedShell,
-		cwd:     resolvedCwd,
-		pty:     backend,
-		readers: make([]chan []byte, 0),
+		id:        id,
+		kind:      kind,
+		title:     title,
+		shell:     resolvedShell,
+		cwd:       resolvedCwd,
+		command:   initialCmd,
+		createdAt: time.Now().UnixMilli(),
+		pty:       backend,
+		readers:   make([]chan []byte, 0),
 	}
 
 	// Start reading from PTY in a goroutine
@@ -178,11 +208,19 @@ func (s *Session) Info() SessionInfo {
 	s.mu.RLock()
 	title := s.title
 	s.mu.RUnlock()
+	status := "running"
+	if s.closed.Load() {
+		status = "exited"
+	}
 	return SessionInfo{
-		ID:    s.id,
-		Title: title,
-		Shell: s.shell,
-		Cwd:   s.cwd,
+		ID:        s.id,
+		Kind:      s.kind,
+		Title:     title,
+		Shell:     s.shell,
+		Cwd:       s.cwd,
+		Command:   s.command,
+		Status:    status,
+		CreatedAt: s.createdAt,
 	}
 }
 
