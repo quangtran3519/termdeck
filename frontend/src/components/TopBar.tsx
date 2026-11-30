@@ -1,31 +1,36 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   PanelLeft,
-  Terminal as TerminalIcon,
-  Package,
   Plus,
+  X,
   FolderOpen,
   Square,
   Columns2,
   Rows2,
   Grid2x2,
+  Terminal as TerminalIcon,
   Bot,
   Sparkles,
 } from 'lucide-react';
-import { main, terminal } from '../../wailsjs/go/models';
-import { LayoutMode, SessionKind, ViewMode } from '../types';
-import { formatShortPath, formatShortcut } from '../utils/platform';
+import { main } from '../../wailsjs/go/models';
+import { LayoutMode, SessionKind, TabInfo, ViewMode } from '../types';
+import { formatShortcut } from '../utils/platform';
 
 interface TopBarProps {
+  tabs: TabInfo[];
+  activeTabId: string;
   viewMode: ViewMode;
   layout: LayoutMode;
   sidebarVisible: boolean;
-  activeCwd?: string;
   brewCount: number;
   brewManager?: string;
+  dockerRunning: boolean;
+  dockerRunningCount: number;
+  aiActiveCount: number;
   isMac: boolean;
   buildInfo: main.BuildInfo | null;
-  agentStatuses: terminal.AgentToolStatus[];
+  onSelectTab: (id: string) => void;
+  onCloseTab: (id: string) => void;
   onChangeView: (view: ViewMode) => void;
   onChangeLayout: (mode: LayoutMode) => void;
   onToggleSidebar: () => void;
@@ -33,164 +38,241 @@ interface TopBarProps {
   onOpenFolder: () => void;
 }
 
+const shortTabLabel = (tab: TabInfo) => {
+  if (tab.title && tab.title !== 'Terminal') return tab.title;
+  if (tab.cwd) {
+    const parts = tab.cwd.split(/[\\/]/).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return tab.shell ? tab.shell.split(/[\\/]/).pop() || 'shell' : 'shell';
+};
+
 export const TopBar: React.FC<TopBarProps> = ({
+  tabs,
+  activeTabId,
   viewMode,
   layout,
   sidebarVisible,
-  activeCwd,
   brewCount,
   brewManager = 'brew',
+  dockerRunning,
+  dockerRunningCount,
+  aiActiveCount,
   isMac,
   buildInfo,
-  agentStatuses,
+  onSelectTab,
+  onCloseTab,
   onChangeView,
   onChangeLayout,
   onToggleSidebar,
   onNewSession,
   onOpenFolder,
 }) => {
-  const versionTitle = buildInfo
-    ? `TermDeck v${buildInfo.version} (${buildInfo.buildNumber}${
-        buildInfo.platform ? ` · ${buildInfo.platform}/${buildInfo.arch}` : ''
-      }${buildInfo.buildTime ? ` · ${buildInfo.buildTime}` : ''})`
-    : 'TermDeck';
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [menuOpen]);
 
   const pkgLabel =
     brewManager === 'winget'
       ? 'Winget'
       : brewManager === 'apt'
-      ? 'Apt Tools'
-      : 'Brew Tools';
+      ? 'Apt'
+      : 'Brew';
 
-  const claudeAgent = agentStatuses.find((a) => a.kind === 'claude');
-  const agyAgent = agentStatuses.find((a) => a.kind === 'antigravity');
+  const versionTitle = buildInfo
+    ? `TermDeck v${buildInfo.version} (${buildInfo.buildNumber}${
+        buildInfo.platform ? ` ${buildInfo.platform}/${buildInfo.arch}` : ''
+      })`
+    : 'TermDeck';
 
   return (
-    <header className="topbar">
-      <div className="topbar-left">
+    <header className="tabstrip">
+      <div className="tabstrip-left">
         <button
-          className={`topbar-icon-btn ${sidebarVisible ? 'is-active' : ''}`}
+          className={`strip-icon-btn ${sidebarVisible ? 'active' : ''}`}
           onClick={onToggleSidebar}
-          title={`Toggle Sidebar (${formatShortcut(isMac, '\\', 'Ctrl+')})`}
+          title={`Toggle sidebar (${formatShortcut(isMac, '\\', 'Ctrl+')})`}
         >
-          <PanelLeft size={15} />
+          <PanelLeft size={14} />
         </button>
 
-        <div className="brand-badge" title={versionTitle}>
-          <span className="brand-dot" />
-          <span className="brand-name">TermDeck</span>
-          {buildInfo?.version && (
-            <span className="brand-version">v{buildInfo.version}</span>
-          )}
+        <div className="tabstrip-tabs" role="tablist">
+          {tabs.map((tab, idx) => {
+            const isActive = viewMode === 'terminal' && tab.id === activeTabId;
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                aria-selected={isActive}
+                className={`strip-tab ${isActive ? 'active' : ''}`}
+                onClick={() => onSelectTab(tab.id)}
+                title={tab.cwd}
+              >
+                <span className="strip-tab-idx">{idx + 1}</span>
+                <span className={`strip-tab-dot kind-${tab.kind}`} />
+                <span className="strip-tab-label">{shortTabLabel(tab)}</span>
+                <button
+                  className="strip-tab-close"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCloseTab(tab.id);
+                  }}
+                  title={`Close (${formatShortcut(isMac, 'W')})`}
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            );
+          })}
         </div>
 
-        {viewMode === 'terminal' && activeCwd && (
-          <div className="topbar-cwd" title={activeCwd}>
-            {formatShortPath(activeCwd)}
+        <div className="new-tab-anchor" ref={menuRef}>
+            <button
+              className="strip-icon-btn"
+              onClick={() => onNewSession('shell')}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenuOpen((o) => !o);
+              }}
+              title={`New shell (${formatShortcut(isMac, 'T')})`}
+            >
+              <Plus size={14} />
+            </button>
+            <button
+              className={`strip-caret-btn ${menuOpen ? 'active' : ''}`}
+              onClick={() => setMenuOpen((o) => !o)}
+              title="New session menu"
+            >
+              ▾
+            </button>
+
+            {menuOpen && (
+              <div className="strip-menu">
+                <button
+                  className="strip-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onNewSession('shell');
+                  }}
+                >
+                  <TerminalIcon size={12} />
+                  <span>New shell</span>
+                  <span className="menu-key">{formatShortcut(isMac, 'T')}</span>
+                </button>
+                <button
+                  className="strip-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onNewSession('claude');
+                  }}
+                >
+                  <Bot size={12} />
+                  <span>New Claude session</span>
+                </button>
+                <button
+                  className="strip-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onNewSession('antigravity');
+                  }}
+                >
+                  <Sparkles size={12} />
+                  <span>New Antigravity session</span>
+                </button>
+                <div className="strip-menu-sep" />
+                <button
+                  className="strip-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenFolder();
+                  }}
+                >
+                  <FolderOpen size={12} />
+                  <span>Open folder...</span>
+                  <span className="menu-key">{formatShortcut(isMac, 'O')}</span>
+                </button>
+              </div>
+            )}
           </div>
-        )}
       </div>
 
-      <div className="topbar-center">
-        <div className="view-switcher">
+      <div className="tabstrip-right">
+        <div className="strip-layout">
           <button
-            className={`view-pill ${viewMode === 'terminal' ? 'active' : ''}`}
-            onClick={() => onChangeView('terminal')}
+            className={`strip-icon-btn ${viewMode === 'terminal' && layout === 'single' ? 'active' : ''}`}
+            onClick={() => onChangeLayout('single')}
+            title="Single pane"
           >
-            <TerminalIcon size={13} />
-            <span>Sessions</span>
+            <Square size={12} />
           </button>
           <button
-            className={`view-pill ${viewMode === 'brew' ? 'active' : ''}`}
-            onClick={() => onChangeView('brew')}
-            title={`Package Manager (${formatShortcut(isMac, 'B')})`}
+            className={`strip-icon-btn ${viewMode === 'terminal' && layout === 'split-h' ? 'active' : ''}`}
+            onClick={() => onChangeLayout('split-h')}
+            title={`Split columns (${formatShortcut(isMac, 'D')})`}
           >
-            <Package size={13} />
-            <span>{pkgLabel}</span>
-            {brewCount > 0 && <span className="view-count">{brewCount}</span>}
+            <Columns2 size={12} />
+          </button>
+          <button
+            className={`strip-icon-btn ${viewMode === 'terminal' && layout === 'split-v' ? 'active' : ''}`}
+            onClick={() => onChangeLayout('split-v')}
+            title={`Split rows (${isMac ? '⌘⇧D' : 'Ctrl+Alt+D'})`}
+          >
+            <Rows2 size={12} />
+          </button>
+          <button
+            className={`strip-icon-btn ${viewMode === 'terminal' && layout === 'grid' ? 'active' : ''}`}
+            onClick={() => onChangeLayout('grid')}
+            title="2×2 grid"
+          >
+            <Grid2x2 size={12} />
           </button>
         </div>
-      </div>
 
-      <div className="topbar-right">
-        {viewMode === 'terminal' && (
-          <div className="layout-group" role="group" aria-label="Pane Layout">
-            <button
-              className={`topbar-icon-btn ${layout === 'single' ? 'is-active' : ''}`}
-              onClick={() => onChangeLayout('single')}
-              title="Single Pane"
-            >
-              <Square size={13} />
-            </button>
-            <button
-              className={`topbar-icon-btn ${layout === 'split-h' ? 'is-active' : ''}`}
-              onClick={() => onChangeLayout('split-h')}
-              title={`Split Columns (${formatShortcut(isMac, 'D')})`}
-            >
-              <Columns2 size={13} />
-            </button>
-            <button
-              className={`topbar-icon-btn ${layout === 'split-v' ? 'is-active' : ''}`}
-              onClick={() => onChangeLayout('split-v')}
-              title={`Split Rows (${isMac ? '⌘⇧D' : 'Ctrl+Alt+D'})`}
-            >
-              <Rows2 size={13} />
-            </button>
-            <button
-              className={`topbar-icon-btn ${layout === 'grid' ? 'is-active' : ''}`}
-              onClick={() => onChangeLayout('grid')}
-              title="2×2 Grid"
-            >
-              <Grid2x2 size={13} />
-            </button>
-          </div>
+        <span className="strip-divider" />
+
+        <button
+          className={`strip-mode-btn ${viewMode === 'docker' ? 'active' : ''}`}
+          onClick={() => onChangeView(viewMode === 'docker' ? 'terminal' : 'docker')}
+          title="Docker Engine containers"
+        >
+          <span className={`state-dot ${dockerRunning ? 'ok' : 'idle'}`} />
+          <span>Docker</span>
+          {dockerRunning && <span className="strip-count">{dockerRunningCount}</span>}
+        </button>
+
+        <button
+          className={`strip-mode-btn ${viewMode === 'brew' ? 'active' : ''}`}
+          onClick={() => onChangeView(viewMode === 'brew' ? 'terminal' : 'brew')}
+          title={`Package manager (${formatShortcut(isMac, 'B')})`}
+        >
+          <span>{pkgLabel}</span>
+          {brewCount > 0 && <span className="strip-count">{brewCount}</span>}
+        </button>
+
+        <button
+          className={`strip-mode-btn ${viewMode === 'ai' ? 'active' : ''}`}
+          onClick={() => onChangeView(viewMode === 'ai' ? 'terminal' : 'ai')}
+          title="AI quota & auth"
+        >
+          <span>AI</span>
+          <span className="strip-count">{aiActiveCount}</span>
+        </button>
+
+        {buildInfo?.version && (
+          <span className="strip-version" title={versionTitle}>
+            v{buildInfo.version}
+          </span>
         )}
-
-        <div className="topbar-divider" />
-
-        <button
-          className="topbar-btn"
-          onClick={onOpenFolder}
-          title={`Open Folder (${formatShortcut(isMac, 'O')})`}
-        >
-          <FolderOpen size={13} />
-          <span>Folder</span>
-        </button>
-
-        <button
-          className="topbar-btn agent-claude"
-          onClick={() => onNewSession('claude')}
-          title={
-            claudeAgent?.available
-              ? `Launch Claude Code in current workspace (${claudeAgent.path})`
-              : 'Launch Claude Code (claude CLI)'
-          }
-        >
-          <Bot size={13} />
-          <span>Claude</span>
-        </button>
-
-        <button
-          className="topbar-btn agent-antigravity"
-          onClick={() => onNewSession('antigravity')}
-          title={
-            agyAgent?.available
-              ? `Launch Antigravity in current workspace (${agyAgent.path})`
-              : 'Launch Antigravity (agy CLI)'
-          }
-        >
-          <Sparkles size={13} />
-          <span>Antigravity</span>
-        </button>
-
-        <button
-          className="topbar-btn primary"
-          onClick={() => onNewSession('shell')}
-          title={`New Shell Session (${formatShortcut(isMac, 'T')})`}
-        >
-          <Plus size={14} />
-          <span>Shell</span>
-        </button>
       </div>
     </header>
   );

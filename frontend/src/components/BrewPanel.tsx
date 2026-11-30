@@ -1,18 +1,14 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  Package,
   Search,
   RefreshCw,
   Download,
   ArrowUpCircle,
   Trash2,
-  CheckCircle2,
-  AlertCircle,
   Terminal as TerminalIcon,
   ChevronDown,
   ChevronUp,
   Loader2,
-  Sparkles,
 } from 'lucide-react';
 import * as WailsApp from '../../wailsjs/go/main/App';
 import { brew } from '../../wailsjs/go/models';
@@ -34,68 +30,63 @@ type KindFilter = 'all' | 'formula' | 'cask';
 interface RecommendedTool {
   name: string;
   kind: 'formula' | 'cask';
-  category: string;
   description: string;
 }
 
 const RECOMMENDED_TOOLS: RecommendedTool[] = [
-  { name: 'ripgrep', kind: 'formula', category: 'CLI', description: 'Ultra-fast recursive regex search (rg)' },
-  { name: 'fd', kind: 'formula', category: 'CLI', description: 'Simple, fast alternative to find' },
-  { name: 'fzf', kind: 'formula', category: 'CLI', description: 'Interactive command-line fuzzy finder' },
-  { name: 'jq', kind: 'formula', category: 'CLI', description: 'Lightweight JSON processor & formatter' },
-  { name: 'bat', kind: 'formula', category: 'CLI', description: 'cat clone with syntax highlighting' },
-  { name: 'eza', kind: 'formula', category: 'CLI', description: 'Modern replacement for ls' },
-  { name: 'zoxide', kind: 'formula', category: 'CLI', description: 'Smarter cd command that learns habits' },
-  { name: 'wget', kind: 'formula', category: 'CLI', description: 'Internet file retriever' },
-  { name: 'htop', kind: 'formula', category: 'System', description: 'Interactive terminal process viewer' },
-  { name: 'tmux', kind: 'formula', category: 'Workflow', description: 'Terminal multiplexer for persistent sessions' },
-  { name: 'neovim', kind: 'formula', category: 'Editor', description: 'Extensible Vim-based code editor' },
-  { name: 'git', kind: 'formula', category: 'Git', description: 'Distributed version control system' },
-  { name: 'gh', kind: 'formula', category: 'Git', description: 'Official GitHub CLI tool' },
-  { name: 'lazygit', kind: 'formula', category: 'Git', description: 'Simple terminal UI for git commands' },
-  { name: 'node', kind: 'formula', category: 'Runtime', description: 'JavaScript runtime built on V8' },
-  { name: 'go', kind: 'formula', category: 'Runtime', description: 'Go programming language & toolchain' },
-  { name: 'python@3.13', kind: 'formula', category: 'Runtime', description: 'Python 3.13 interpreter & stdlib' },
-  { name: 'uv', kind: 'formula', category: 'Runtime', description: 'Fast Python package & project manager' },
-  { name: 'docker', kind: 'formula', category: 'Containers', description: 'Docker CLI client for containers' },
+  { name: 'ripgrep', kind: 'formula', description: 'Recursive regex search (rg)' },
+  { name: 'fd', kind: 'formula', description: 'Fast alternative to find' },
+  { name: 'fzf', kind: 'formula', description: 'Command-line fuzzy finder' },
+  { name: 'jq', kind: 'formula', description: 'JSON processor & formatter' },
+  { name: 'bat', kind: 'formula', description: 'cat with syntax highlighting' },
+  { name: 'eza', kind: 'formula', description: 'Modern ls replacement' },
+  { name: 'zoxide', kind: 'formula', description: 'Smarter cd command' },
+  { name: 'tmux', kind: 'formula', description: 'Terminal multiplexer' },
+  { name: 'neovim', kind: 'formula', description: 'Vim-based editor' },
+  { name: 'git', kind: 'formula', description: 'Version control' },
+  { name: 'gh', kind: 'formula', description: 'GitHub CLI' },
+  { name: 'lazygit', kind: 'formula', description: 'Terminal UI for git' },
+  { name: 'htop', kind: 'formula', description: 'Process viewer' },
+  { name: 'node', kind: 'formula', description: 'Node.js runtime' },
+  { name: 'go', kind: 'formula', description: 'Go toolchain' },
+  { name: 'python@3.13', kind: 'formula', description: 'Python 3.13' },
+  { name: 'uv', kind: 'formula', description: 'Fast Python package manager' },
+  { name: 'docker', kind: 'formula', description: 'Docker CLI' },
 ];
 
-const WINGET_RECOMMENDED_TOOLS: RecommendedTool[] = [
-  { name: 'BurntSushi.ripgrep.MSVC', kind: 'formula', category: 'CLI', description: 'Ultra-fast recursive regex search (rg)' },
-  { name: 'sharkdp.fd', kind: 'formula', category: 'CLI', description: 'Simple, fast alternative to find' },
-  { name: 'junegunn.fzf', kind: 'formula', category: 'CLI', description: 'Interactive command-line fuzzy finder' },
-  { name: 'jqlang.jq', kind: 'formula', category: 'CLI', description: 'Lightweight JSON processor & formatter' },
-  { name: 'sharkdp.bat', kind: 'formula', category: 'CLI', description: 'cat clone with syntax highlighting' },
-  { name: 'ajeetdsouza.zoxide', kind: 'formula', category: 'CLI', description: 'Smarter cd command that learns habits' },
-  { name: 'Neovim.Neovim', kind: 'formula', category: 'Editor', description: 'Extensible Vim-based code editor' },
-  { name: 'Git.Git', kind: 'formula', category: 'Git', description: 'Distributed version control system' },
-  { name: 'GitHub.cli', kind: 'formula', category: 'Git', description: 'Official GitHub CLI tool' },
-  { name: 'JesseDuffield.lazygit', kind: 'formula', category: 'Git', description: 'Simple terminal UI for git commands' },
-  { name: 'OpenJS.NodeJS.LTS', kind: 'formula', category: 'Runtime', description: 'JavaScript runtime built on V8' },
-  { name: 'GoLang.Go', kind: 'formula', category: 'Runtime', description: 'Go programming language & toolchain' },
-  { name: 'Python.Python.3.13', kind: 'formula', category: 'Runtime', description: 'Python 3.13 interpreter & stdlib' },
-  { name: 'astral-sh.uv', kind: 'formula', category: 'Runtime', description: 'Fast Python package & project manager' },
-  { name: 'Docker.DockerDesktop', kind: 'formula', category: 'Containers', description: 'Docker Desktop for Windows' },
+const WINGET_TOOLS: RecommendedTool[] = [
+  { name: 'BurntSushi.ripgrep.MSVC', kind: 'formula', description: 'Recursive regex search (rg)' },
+  { name: 'sharkdp.fd', kind: 'formula', description: 'Fast alternative to find' },
+  { name: 'junegunn.fzf', kind: 'formula', description: 'Command-line fuzzy finder' },
+  { name: 'jqlang.jq', kind: 'formula', description: 'JSON processor & formatter' },
+  { name: 'sharkdp.bat', kind: 'formula', description: 'cat with syntax highlighting' },
+  { name: 'Neovim.Neovim', kind: 'formula', description: 'Vim-based editor' },
+  { name: 'Git.Git', kind: 'formula', description: 'Version control' },
+  { name: 'GitHub.cli', kind: 'formula', description: 'GitHub CLI' },
+  { name: 'JesseDuffield.lazygit', kind: 'formula', description: 'Terminal UI for git' },
+  { name: 'OpenJS.NodeJS.LTS', kind: 'formula', description: 'Node.js LTS' },
+  { name: 'GoLang.Go', kind: 'formula', description: 'Go toolchain' },
+  { name: 'Python.Python.3.13', kind: 'formula', description: 'Python 3.13' },
+  { name: 'astral-sh.uv', kind: 'formula', description: 'Fast Python package manager' },
+  { name: 'Docker.DockerDesktop', kind: 'formula', description: 'Docker Desktop' },
 ];
 
-const APT_RECOMMENDED_TOOLS: RecommendedTool[] = [
-  { name: 'ripgrep', kind: 'formula', category: 'CLI', description: 'Ultra-fast recursive regex search (rg)' },
-  { name: 'fd-find', kind: 'formula', category: 'CLI', description: 'Simple, fast alternative to find' },
-  { name: 'fzf', kind: 'formula', category: 'CLI', description: 'Interactive command-line fuzzy finder' },
-  { name: 'jq', kind: 'formula', category: 'CLI', description: 'Lightweight JSON processor & formatter' },
-  { name: 'bat', kind: 'formula', category: 'CLI', description: 'cat clone with syntax highlighting' },
-  { name: 'tmux', kind: 'formula', category: 'Workflow', description: 'Terminal multiplexer for persistent sessions' },
-  { name: 'neovim', kind: 'formula', category: 'Editor', description: 'Extensible Vim-based code editor' },
-  { name: 'git', kind: 'formula', category: 'Git', description: 'Distributed version control system' },
-  { name: 'gh', kind: 'formula', category: 'Git', description: 'Official GitHub CLI tool' },
-  { name: 'htop', kind: 'formula', category: 'System', description: 'Interactive terminal process viewer' },
-  { name: 'curl', kind: 'formula', category: 'CLI', description: 'Command-line data transfer tool' },
-  { name: 'wget', kind: 'formula', category: 'CLI', description: 'Internet file retriever' },
-  { name: 'build-essential', kind: 'formula', category: 'Build', description: 'GCC/G++ compiler & make toolchain' },
-  { name: 'nodejs', kind: 'formula', category: 'Runtime', description: 'Node.js JavaScript runtime' },
-  { name: 'golang-go', kind: 'formula', category: 'Runtime', description: 'Go programming language compiler' },
-  { name: 'python3', kind: 'formula', category: 'Runtime', description: 'Python 3 interpreter' },
-  { name: 'docker.io', kind: 'formula', category: 'Containers', description: 'Docker container runtime' },
+const APT_TOOLS: RecommendedTool[] = [
+  { name: 'ripgrep', kind: 'formula', description: 'Recursive regex search (rg)' },
+  { name: 'fd-find', kind: 'formula', description: 'Fast alternative to find' },
+  { name: 'fzf', kind: 'formula', description: 'Command-line fuzzy finder' },
+  { name: 'jq', kind: 'formula', description: 'JSON processor & formatter' },
+  { name: 'bat', kind: 'formula', description: 'cat with syntax highlighting' },
+  { name: 'tmux', kind: 'formula', description: 'Terminal multiplexer' },
+  { name: 'neovim', kind: 'formula', description: 'Vim-based editor' },
+  { name: 'git', kind: 'formula', description: 'Version control' },
+  { name: 'gh', kind: 'formula', description: 'GitHub CLI' },
+  { name: 'htop', kind: 'formula', description: 'Process viewer' },
+  { name: 'build-essential', kind: 'formula', description: 'GCC/G++ & make' },
+  { name: 'nodejs', kind: 'formula', description: 'Node.js runtime' },
+  { name: 'golang-go', kind: 'formula', description: 'Go toolchain' },
+  { name: 'python3', kind: 'formula', description: 'Python 3' },
+  { name: 'docker.io', kind: 'formula', description: 'Docker Engine' },
 ];
 
 export const BrewPanel: React.FC<BrewPanelProps> = ({
@@ -128,15 +119,12 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
     const offDone = EventsOn('brew:done', (payload: any) => {
       setActiveJob(null);
       if (payload?.ok) {
-        setLastResult({
-          ok: true,
-          message: `Completed ${payload.action} ${payload.name}`,
-        });
+        setLastResult({ ok: true, message: `Done: ${payload.action} ${payload.name}` });
         onRefresh();
       } else {
         setLastResult({
           ok: false,
-          message: payload?.error || `Failed ${payload?.action} ${payload?.name}`,
+          message: payload?.error || `Failed: ${payload?.action} ${payload?.name}`,
         });
       }
     });
@@ -156,10 +144,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
     const map = new Map<string, brew.BrewPackage>();
     for (const pkg of installed) {
       map.set(`${pkg.kind}:${pkg.name}`, pkg);
-      // Also store by plain name for quick lookup when versioned formula matches
-      if (!map.has(pkg.name)) {
-        map.set(pkg.name, pkg);
-      }
+      if (!map.has(pkg.name)) map.set(pkg.name, pkg);
     }
     return map;
   }, [installed]);
@@ -175,14 +160,19 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
     });
   }, [installed, kindFilter, localFilter]);
 
-  const formulaCount = useMemo(
-    () => installed.filter((p) => p.kind === 'formula').length,
-    [installed]
-  );
-  const caskCount = useMemo(
-    () => installed.filter((p) => p.kind === 'cask').length,
-    [installed]
-  );
+  const isWinget = status?.manager === 'winget';
+  const isApt = status?.manager === 'apt';
+  const recommendedList = isWinget ? WINGET_TOOLS : isApt ? APT_TOOLS : RECOMMENDED_TOOLS;
+  const managerName = isWinget ? 'Winget' : isApt ? 'Ubuntu Apt' : 'Homebrew';
+
+  const buildTerminalCmd = (action: 'install' | 'upgrade' | 'uninstall', name: string, kind: string) => {
+    if (isWinget) return `winget ${action} --id ${name} --exact`;
+    if (isApt) {
+      const act = action === 'uninstall' ? 'remove' : 'install';
+      return `sudo apt-get update && sudo apt-get ${act} -y ${name}`;
+    }
+    return `brew ${action} ${kind === 'cask' ? '--cask ' : ''}${name}`;
+  };
 
   const handleSearch = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -202,7 +192,7 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
     }
   };
 
-  const runPackageAction = async (
+  const runAction = async (
     action: 'install' | 'upgrade' | 'uninstall',
     name: string,
     kind: string
@@ -212,504 +202,336 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
     setLastResult(null);
     setActiveJob({ action, name });
     try {
-      if (action === 'install') {
-        await WailsApp.BrewInstall(name, kind);
-      } else if (action === 'upgrade') {
-        await WailsApp.BrewUpgrade(name, kind);
-      } else {
-        await WailsApp.BrewUninstall(name, kind);
-      }
+      if (action === 'install') await WailsApp.BrewInstall(name, kind);
+      else if (action === 'upgrade') await WailsApp.BrewUpgrade(name, kind);
+      else await WailsApp.BrewUninstall(name, kind);
     } catch (err: any) {
-      // Event listener already captures brew:done error, keep fallback clean
       setActiveJob(null);
       setLastResult({ ok: false, message: String(err?.message || err) });
     }
   };
 
-  const isWinget = status?.manager === 'winget';
-  const isApt = status?.manager === 'apt';
-  const recommendedList = isWinget
-    ? WINGET_RECOMMENDED_TOOLS
-    : isApt
-    ? APT_RECOMMENDED_TOOLS
-    : RECOMMENDED_TOOLS;
-  const managerTitle = isWinget
-    ? 'Winget Package Manager'
-    : isApt
-    ? 'Ubuntu Apt Package Manager'
-    : 'Homebrew Package Manager';
-
-  const buildTerminalCommand = (action: 'install' | 'upgrade' | 'uninstall', name: string, kind: string) => {
-    if (isWinget) {
-      return `winget ${action} --id ${name} --exact`;
-    }
-    if (isApt) {
-      const aptAct = action === 'uninstall' ? 'remove' : action === 'upgrade' ? 'install' : 'install';
-      return `sudo apt-get update && sudo apt-get ${aptAct} -y ${name}`;
-    }
-    const flag = kind === 'cask' ? '--cask ' : '';
-    return `brew ${action} ${flag}${name}`;
-  };
+  const searchItems = useMemo(() => {
+    if (!searchResults) return [];
+    return [...(searchResults.formulae || []), ...(searchResults.casks || [])];
+  }, [searchResults]);
 
   return (
-    <div className="brew-panel">
-      {/* Header */}
-      <div className="brew-header">
-        <div className="brew-header-top">
-          <div className="brew-title-wrap">
-            <div className="brew-title-icon">
-              <Package size={18} />
-            </div>
-            <div>
-              <h1 className="brew-title">{managerTitle}</h1>
-              <p className="brew-subtitle">
-                {status?.available
-                  ? `${status.version || (isWinget ? 'winget' : isApt ? 'apt-get' : 'Homebrew')} · ${status.path}`
-                  : status?.error || 'Package manager not found'}
-              </p>
-            </div>
-          </div>
-
-          <div className="brew-header-actions">
-            <button
-              className="brew-btn secondary"
-              onClick={onOpenTerminal}
-              title="Back to Terminal"
-            >
-              <TerminalIcon size={13} />
-              <span>Terminal</span>
-            </button>
-            <button
-              className="brew-btn secondary"
-              onClick={() => onRefresh()}
-              disabled={loadingList}
-              title="Refresh brew list"
-            >
-              <RefreshCw size={13} className={loadingList ? 'spin' : ''} />
-              <span>Refresh</span>
-            </button>
-          </div>
+    <section className="tool-view">
+      <div className="tool-bar">
+        <div className="tool-bar-left">
+          <span className="tool-heading">{managerName}</span>
+          <span className={`tool-state ${status?.available ? 'ok' : 'err'}`}>
+            {status?.available ? status.version || 'ready' : 'not found'}
+          </span>
         </div>
 
-        {/* Search & Tabs Row */}
-        <div className="brew-controls-row">
-          <div className="brew-subtabs">
-            <button
-              className={`brew-subtab ${activeTab === 'installed' ? 'active' : ''}`}
-              onClick={() => setActiveTab('installed')}
-            >
-              <span>Installed</span>
-              <span className="brew-badge">{installed.length}</span>
-            </button>
-            <button
-              className={`brew-subtab ${activeTab === 'recommended' ? 'active' : ''}`}
-              onClick={() => setActiveTab('recommended')}
-            >
-              <Sparkles size={12} />
-              <span>Quick Install</span>
-            </button>
-            <button
-              className={`brew-subtab ${activeTab === 'search' ? 'active' : ''}`}
-              onClick={() => setActiveTab('search')}
-            >
-              <Search size={12} />
-              <span>Search</span>
-            </button>
-          </div>
-
-          <form className="brew-search-form" onSubmit={handleSearch}>
-            <Search size={13} className="brew-search-icon" />
+        <div className="tool-bar-right">
+          <form className="tool-search-inline" onSubmit={handleSearch}>
             <input
               type="text"
-              className="brew-search-input"
-              placeholder="Search Homebrew to install (e.g. ripgrep, docker, raycast)..."
+              className="term-input"
+              placeholder={`Search ${managerName.toLowerCase()}...`}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
             <button
               type="submit"
-              className="brew-btn primary"
+              className="term-btn primary"
               disabled={searching || !searchQuery.trim()}
             >
-              {searching ? 'Searching...' : 'Search'}
+              <Search size={12} />
+              <span>{searching ? 'Searching' : 'Search'}</span>
             </button>
           </form>
+
+          <button className="term-btn" onClick={() => onRefresh()} disabled={loadingList}>
+            <RefreshCw size={12} className={loadingList ? 'spin' : ''} />
+            <span>Refresh</span>
+          </button>
+          <button className="term-btn" onClick={onOpenTerminal}>
+            <TerminalIcon size={12} />
+            <span>Terminal</span>
+          </button>
         </div>
       </div>
 
-      {/* Main Content */}
-      <div className="brew-content">
-        {!status?.available && status !== null && (
-          <div className="brew-alert error">
-            <AlertCircle size={15} />
-            <div>
-              {isWinget ? (
-                <>
-                  <strong>Winget is not detected.</strong> Install <em>App Installer</em> from Microsoft Store to enable `winget`.
-                </>
-              ) : (
-                <>
-                  <strong>Homebrew is not detected.</strong> Install Homebrew / Linuxbrew in a terminal first:
-                  <code> /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"</code>
-                </>
-              )}
-            </div>
-          </div>
-        )}
+      {listError && <div className="term-notice error">{listError}</div>}
+      {searchError && <div className="term-notice error">{searchError}</div>}
 
-        {listError && (
-          <div className="brew-alert error">
-            <AlertCircle size={15} />
-            <span>{listError}</span>
-          </div>
-        )}
+      <div className="tool-subbar">
+        <div className="term-tabs">
+          <button
+            className={`term-tab ${activeTab === 'installed' ? 'active' : ''}`}
+            onClick={() => setActiveTab('installed')}
+          >
+            Installed ({installed.length})
+          </button>
+          <button
+            className={`term-tab ${activeTab === 'recommended' ? 'active' : ''}`}
+            onClick={() => setActiveTab('recommended')}
+          >
+            Quick install
+          </button>
+          <button
+            className={`term-tab ${activeTab === 'search' ? 'active' : ''}`}
+            onClick={() => setActiveTab('search')}
+          >
+            Search{searchItems.length > 0 ? ` (${searchItems.length})` : ''}
+          </button>
+        </div>
 
         {activeTab === 'installed' && (
-          <>
-            <div className="brew-filter-bar">
-              <div className="brew-kind-pills">
+          <div className="tool-subbar-right">
+            {!isWinget && !isApt && (
+              <div className="term-tabs">
                 <button
-                  className={`kind-pill ${kindFilter === 'all' ? 'active' : ''}`}
+                  className={`term-tab ${kindFilter === 'all' ? 'active' : ''}`}
                   onClick={() => setKindFilter('all')}
                 >
-                  All ({installed.length})
+                  All
                 </button>
-                {!isWinget && !isApt && (
-                  <>
-                    <button
-                      className={`kind-pill ${kindFilter === 'formula' ? 'active' : ''}`}
-                      onClick={() => setKindFilter('formula')}
-                    >
-                      Formulae ({formulaCount})
-                    </button>
-                    <button
-                      className={`kind-pill ${kindFilter === 'cask' ? 'active' : ''}`}
-                      onClick={() => setKindFilter('cask')}
-                    >
-                      Casks ({caskCount})
-                    </button>
-                  </>
-                )}
+                <button
+                  className={`term-tab ${kindFilter === 'formula' ? 'active' : ''}`}
+                  onClick={() => setKindFilter('formula')}
+                >
+                  Formula
+                </button>
+                <button
+                  className={`term-tab ${kindFilter === 'cask' ? 'active' : ''}`}
+                  onClick={() => setKindFilter('cask')}
+                >
+                  Cask
+                </button>
               </div>
+            )}
+            <input
+              type="text"
+              className="term-input"
+              placeholder="Filter installed..."
+              value={localFilter}
+              onChange={(e) => setLocalFilter(e.target.value)}
+            />
+          </div>
+        )}
+      </div>
 
-              <input
-                type="text"
-                className="brew-filter-input"
-                placeholder="Filter installed packages..."
-                value={localFilter}
-                onChange={(e) => setLocalFilter(e.target.value)}
-              />
-            </div>
-
-            {loadingList && installed.length === 0 ? (
-              <div className="brew-empty">
-                <Loader2 size={18} className="spin" />
-                <span>Loading installed packages via brew list...</span>
-              </div>
-            ) : filteredInstalled.length === 0 ? (
-              <div className="brew-empty">
-                <Package size={20} />
-                <span>No matching installed packages found.</span>
-              </div>
-            ) : (
-              <div className="brew-grid">
-                {filteredInstalled.map((pkg) => {
-                  const isBusy = activeJob?.name === pkg.name;
-                  return (
-                    <div key={`${pkg.kind}-${pkg.name}`} className="brew-pkg-card">
-                      <div className="brew-pkg-top">
-                        <div className="brew-pkg-name-wrap">
-                          <span className="brew-pkg-name">{pkg.name}</span>
-                          <span className={`brew-kind-tag ${pkg.kind}`}>{pkg.kind}</span>
-                        </div>
-                        <span className="brew-pkg-version" title={pkg.version}>
-                          {pkg.version || 'installed'}
-                        </span>
-                      </div>
-                      <div className="brew-pkg-actions">
+      <div className="tool-table-wrap">
+        {activeTab === 'installed' && (
+          <table className="term-table">
+            <thead>
+              <tr>
+                <th>Package</th>
+                <th>Type</th>
+                <th>Version</th>
+                <th className="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredInstalled.map((pkg) => {
+                const isBusy = activeJob?.name === pkg.name;
+                return (
+                  <tr key={`${pkg.kind}-${pkg.name}`}>
+                    <td className="mono-strong">{pkg.name}</td>
+                    <td className="mono-dim">{pkg.kind}</td>
+                    <td className="mono-dim">{pkg.version || '-'}</td>
+                    <td className="col-actions">
+                      <div className="row-actions">
                         <button
-                          className="brew-card-btn"
+                          className="term-btn xs"
                           disabled={!!activeJob}
-                          onClick={() => runPackageAction('upgrade', pkg.name, pkg.kind)}
-                          title={`brew upgrade ${pkg.name}`}
+                          onClick={() => runAction('upgrade', pkg.name, pkg.kind)}
                         >
                           {isBusy && activeJob?.action === 'upgrade' ? (
-                            <Loader2 size={12} className="spin" />
+                            <Loader2 size={11} className="spin" />
                           ) : (
-                            <ArrowUpCircle size={12} />
+                            <ArrowUpCircle size={11} />
                           )}
                           <span>Upgrade</span>
                         </button>
                         <button
-                          className="brew-card-btn danger"
+                          className="term-btn xs danger"
                           disabled={!!activeJob}
-                          onClick={() => runPackageAction('uninstall', pkg.name, pkg.kind)}
-                          title={`brew uninstall ${pkg.name}`}
+                          onClick={() => runAction('uninstall', pkg.name, pkg.kind)}
                         >
-                          {isBusy && activeJob?.action === 'uninstall' ? (
-                            <Loader2 size={12} className="spin" />
-                          ) : (
-                            <Trash2 size={12} />
-                          )}
-                          <span>Uninstall</span>
+                          <Trash2 size={11} />
+                          <span>Remove</span>
                         </button>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
 
         {activeTab === 'recommended' && (
-          <div className="brew-grid">
-            {recommendedList.map((tool) => {
-              const actionKind = isWinget ? 'winget' : isApt ? 'apt' : tool.kind;
-              const existing =
-                installedMap.get(`${actionKind}:${tool.name}`) ||
-                installedMap.get(tool.name);
-              const isBusy = activeJob?.name === tool.name;
-              return (
-                <div key={tool.name} className="brew-pkg-card recommended">
-                  <div className="brew-pkg-top">
-                    <div className="brew-pkg-name-wrap">
-                      <span className="brew-pkg-name">{tool.name}</span>
-                      <span className="brew-category-tag">{tool.category}</span>
-                    </div>
-                    {existing ? (
-                      <span className="brew-installed-pill">
-                        <CheckCircle2 size={11} />
-                        <span>{existing.version || 'Installed'}</span>
-                      </span>
-                    ) : (
-                      <span className="brew-kind-tag formula">{actionKind}</span>
-                    )}
-                  </div>
-                  <p className="brew-pkg-desc">{tool.description}</p>
-                  <div className="brew-pkg-actions">
-                    {existing ? (
-                      <button
-                        className="brew-card-btn"
-                        disabled={!!activeJob}
-                        onClick={() => runPackageAction('upgrade', tool.name, actionKind)}
-                      >
-                        {isBusy ? (
-                          <Loader2 size={12} className="spin" />
+          <table className="term-table">
+            <thead>
+              <tr>
+                <th>Tool</th>
+                <th>Description</th>
+                <th>Status</th>
+                <th className="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recommendedList.map((tool) => {
+                const actionKind = isWinget ? 'winget' : isApt ? 'apt' : tool.kind;
+                const existing =
+                  installedMap.get(`${actionKind}:${tool.name}`) ||
+                  installedMap.get(tool.name);
+                const isBusy = activeJob?.name === tool.name;
+                return (
+                  <tr key={tool.name}>
+                    <td className="mono-strong">{tool.name}</td>
+                    <td className="mono-dim">{tool.description}</td>
+                    <td>
+                      {existing ? (
+                        <span className="text-ok">
+                          installed {existing.version ? `(${existing.version})` : ''}
+                        </span>
+                      ) : (
+                        <span className="mono-dim">not installed</span>
+                      )}
+                    </td>
+                    <td className="col-actions">
+                      <div className="row-actions">
+                        {existing ? (
+                          <button
+                            className="term-btn xs"
+                            disabled={!!activeJob}
+                            onClick={() => runAction('upgrade', tool.name, actionKind)}
+                          >
+                            <ArrowUpCircle size={11} />
+                            <span>Upgrade</span>
+                          </button>
                         ) : (
-                          <ArrowUpCircle size={12} />
+                          <>
+                            <button
+                              className="term-btn xs primary"
+                              disabled={!!activeJob}
+                              onClick={() => runAction('install', tool.name, actionKind)}
+                            >
+                              {isBusy ? (
+                                <Loader2 size={11} className="spin" />
+                              ) : (
+                                <Download size={11} />
+                              )}
+                              <span>Install</span>
+                            </button>
+                            <button
+                              className="term-btn xs"
+                              onClick={() =>
+                                onRunInTerminal(
+                                  buildTerminalCmd('install', tool.name, actionKind),
+                                  `install:${tool.name}`
+                                )
+                              }
+                              title="Run in terminal"
+                            >
+                              <TerminalIcon size={11} />
+                            </button>
+                          </>
                         )}
-                        <span>Upgrade</span>
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          className="brew-card-btn primary"
-                          disabled={!!activeJob}
-                          onClick={() => runPackageAction('install', tool.name, actionKind)}
-                        >
-                          {isBusy ? (
-                            <Loader2 size={12} className="spin" />
-                          ) : (
-                            <Download size={12} />
-                          )}
-                          <span>Install</span>
-                        </button>
-                        <button
-                          className="brew-card-btn"
-                          onClick={() =>
-                            onRunInTerminal(
-                              buildTerminalCommand('install', tool.name, actionKind),
-                              `Install ${tool.name}`
-                            )
-                          }
-                          title="Run install in interactive TermDeck terminal"
-                        >
-                          <TerminalIcon size={12} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
 
         {activeTab === 'search' && (
-          <div>
-            {searchError && (
-              <div className="brew-alert error">
-                <AlertCircle size={15} />
-                <span>{searchError}</span>
-              </div>
-            )}
-
-            {searching ? (
-              <div className="brew-empty">
-                <Loader2 size={18} className="spin" />
-                <span>Searching Homebrew for "{searchQuery}"...</span>
-              </div>
-            ) : !searchResults ? (
-              <div className="brew-empty">
-                <Search size={20} />
-                <span>Enter a tool name above to search Homebrew formulae & casks.</span>
-              </div>
-            ) : searchResults.formulae.length === 0 && searchResults.casks.length === 0 ? (
-              <div className="brew-empty">
-                <Package size={20} />
-                <span>No formulae or casks matched "{searchQuery}".</span>
-              </div>
-            ) : (
-              <div className="brew-search-sections">
-                {searchResults.formulae.length > 0 && (
-                  <div className="brew-section">
-                    <h3 className="brew-section-title">
-                      {isWinget || isApt ? 'Packages' : 'Formulae'} ({searchResults.formulae.length})
-                    </h3>
-                    <div className="brew-grid">
-                      {searchResults.formulae.map((pkg) => {
-                        const pkgKind = pkg.kind || (isWinget ? 'winget' : isApt ? 'apt' : 'formula');
-                        const existing =
-                          installedMap.get(`${pkgKind}:${pkg.name}`) ||
-                          installedMap.get(pkg.name);
-                        const isBusy = activeJob?.name === pkg.name;
-                        return (
-                          <div key={`f-${pkg.name}`} className="brew-pkg-card">
-                            <div className="brew-pkg-top">
-                              <div className="brew-pkg-name-wrap">
-                                <span className="brew-pkg-name">{pkg.name}</span>
-                                <span className="brew-kind-tag formula">{pkgKind}</span>
-                              </div>
-                              {existing && (
-                                <span className="brew-installed-pill">
-                                  <CheckCircle2 size={11} />
-                                  <span>{existing.version || 'Installed'}</span>
-                                </span>
-                              )}
-                            </div>
-                            <div className="brew-pkg-actions">
-                              {existing ? (
-                                <button
-                                  className="brew-card-btn"
-                                  disabled={!!activeJob}
-                                  onClick={() => runPackageAction('upgrade', pkg.name, pkgKind)}
-                                >
-                                  <ArrowUpCircle size={12} />
-                                  <span>Upgrade</span>
-                                </button>
+          searchItems.length === 0 ? (
+            <div className="term-empty">
+              <p className="term-empty-title">
+                {searching ? `Searching "${searchQuery}"...` : 'No search results'}
+              </p>
+              <p className="term-empty-hint">
+                Enter a package name in the search box above and press Enter.
+              </p>
+            </div>
+          ) : (
+            <table className="term-table">
+              <thead>
+                <tr>
+                  <th>Package</th>
+                  <th>Type</th>
+                  <th>Status</th>
+                  <th className="col-actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {searchItems.map((pkg) => {
+                  const pkgKind = pkg.kind || (isWinget ? 'winget' : isApt ? 'apt' : 'formula');
+                  const existing =
+                    installedMap.get(`${pkgKind}:${pkg.name}`) ||
+                    installedMap.get(pkg.name);
+                  const isBusy = activeJob?.name === pkg.name;
+                  return (
+                    <tr key={`${pkgKind}-${pkg.name}`}>
+                      <td className="mono-strong">{pkg.name}</td>
+                      <td className="mono-dim">{pkgKind}</td>
+                      <td>
+                        {existing ? (
+                          <span className="text-ok">installed</span>
+                        ) : (
+                          <span className="mono-dim">{pkg.version || 'available'}</span>
+                        )}
+                      </td>
+                      <td className="col-actions">
+                        <div className="row-actions">
+                          {existing ? (
+                            <button
+                              className="term-btn xs"
+                              disabled={!!activeJob}
+                              onClick={() => runAction('upgrade', pkg.name, pkgKind)}
+                            >
+                              <ArrowUpCircle size={11} />
+                              <span>Upgrade</span>
+                            </button>
+                          ) : (
+                            <button
+                              className="term-btn xs primary"
+                              disabled={!!activeJob}
+                              onClick={() => runAction('install', pkg.name, pkgKind)}
+                            >
+                              {isBusy ? (
+                                <Loader2 size={11} className="spin" />
                               ) : (
-                                <button
-                                  className="brew-card-btn primary"
-                                  disabled={!!activeJob}
-                                  onClick={() => runPackageAction('install', pkg.name, pkgKind)}
-                                >
-                                  {isBusy ? (
-                                    <Loader2 size={12} className="spin" />
-                                  ) : (
-                                    <Download size={12} />
-                                  )}
-                                  <span>Install</span>
-                                </button>
+                                <Download size={11} />
                               )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {searchResults.casks.length > 0 && (
-                  <div className="brew-section">
-                    <h3 className="brew-section-title">Casks ({searchResults.casks.length})</h3>
-                    <div className="brew-grid">
-                      {searchResults.casks.map((pkg) => {
-                        const existing = installedMap.get(`cask:${pkg.name}`);
-                        const isBusy = activeJob?.name === pkg.name;
-                        return (
-                          <div key={`c-${pkg.name}`} className="brew-pkg-card">
-                            <div className="brew-pkg-top">
-                              <div className="brew-pkg-name-wrap">
-                                <span className="brew-pkg-name">{pkg.name}</span>
-                                <span className="brew-kind-tag cask">cask</span>
-                              </div>
-                              {existing && (
-                                <span className="brew-installed-pill">
-                                  <CheckCircle2 size={11} />
-                                  <span>{existing.version || 'Installed'}</span>
-                                </span>
-                              )}
-                            </div>
-                            <div className="brew-pkg-actions">
-                              {existing ? (
-                                <button
-                                  className="brew-card-btn"
-                                  disabled={!!activeJob}
-                                  onClick={() => runPackageAction('upgrade', pkg.name, 'cask')}
-                                >
-                                  <ArrowUpCircle size={12} />
-                                  <span>Upgrade</span>
-                                </button>
-                              ) : (
-                                <button
-                                  className="brew-card-btn primary"
-                                  disabled={!!activeJob}
-                                  onClick={() => runPackageAction('install', pkg.name, 'cask')}
-                                >
-                                  {isBusy ? (
-                                    <Loader2 size={12} className="spin" />
-                                  ) : (
-                                    <Download size={12} />
-                                  )}
-                                  <span>Install</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+                              <span>Install</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )
         )}
       </div>
 
-      {/* Live Output Console */}
       {(logs.length > 0 || activeJob || lastResult) && (
-        <div className={`brew-console ${consoleOpen ? 'open' : 'collapsed'}`}>
+        <div className="term-console">
           <div
-            className="brew-console-header"
-            onClick={() => setConsoleOpen((prev) => !prev)}
+            className="term-console-head"
+            onClick={() => setConsoleOpen((o) => !o)}
           >
-            <div className="brew-console-status">
-              {activeJob ? (
-                <>
-                  <Loader2 size={13} className="spin" />
-                  <span>
-                    Running <strong>brew {activeJob.action} {activeJob.name}</strong>...
-                  </span>
-                </>
-              ) : lastResult ? (
-                <>
-                  {lastResult.ok ? (
-                    <CheckCircle2 size={13} className="status-ok" />
-                  ) : (
-                    <AlertCircle size={13} className="status-err" />
-                  )}
-                  <span>{lastResult.message}</span>
-                </>
-              ) : (
-                <span>Brew Output ({logs.length} lines)</span>
-              )}
-            </div>
-
-            <div className="brew-console-actions" onClick={(e) => e.stopPropagation()}>
+            <span className="mono-dim">
+              {activeJob
+                ? `Running ${activeJob.action} ${activeJob.name}...`
+                : lastResult?.message || `Output (${logs.length} lines)`}
+            </span>
+            <div className="row-actions" onClick={(e) => e.stopPropagation()}>
               <button
-                className="brew-console-btn"
+                className="term-btn xs"
                 onClick={() => {
                   setLogs([]);
                   setLastResult(null);
@@ -718,18 +540,17 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
                 Clear
               </button>
               <button
-                className="brew-console-btn"
-                onClick={() => setConsoleOpen((prev) => !prev)}
+                className="term-btn xs"
+                onClick={() => setConsoleOpen((o) => !o)}
               >
-                {consoleOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+                {consoleOpen ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
               </button>
             </div>
           </div>
-
           {consoleOpen && (
-            <div className="brew-console-body">
-              {logs.map((line, i) => (
-                <div key={i} className="brew-console-line">
+            <div className="term-console-body">
+              {logs.map((line, idx) => (
+                <div key={idx} className="term-console-line">
                   {line}
                 </div>
               ))}
@@ -738,6 +559,6 @@ export const BrewPanel: React.FC<BrewPanelProps> = ({
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 };

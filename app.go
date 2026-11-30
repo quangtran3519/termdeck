@@ -16,8 +16,10 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"termdeck/aiquota"
 	"termdeck/brew"
 	"termdeck/claude"
+	"termdeck/docker"
 	"termdeck/terminal"
 )
 
@@ -26,7 +28,7 @@ var assets embed.FS
 
 // Build metadata, optionally overridden at link time via -ldflags.
 var (
-	AppVersion  = "1.0.1"
+	AppVersion  = "1.0.2"
 	BuildNumber = "dev"
 	BuildTime   = ""
 )
@@ -295,6 +297,25 @@ func (a *App) BrewUpgrade(name string, kind string) error {
 // BrewUninstall uninstalls a Homebrew formula or cask and streams logs via events.
 func (a *App) BrewUninstall(name string, kind string) error {
 	return a.runBrewAction("uninstall", name, brew.Kind(kind))
+}
+
+// DockerStatus returns Docker Engine availability and its containers.
+func (a *App) DockerStatus() docker.EngineStatus {
+	ctx, cancel := context.WithTimeout(a.baseContext(), 10*time.Second)
+	defer cancel()
+	return docker.Inspect(ctx)
+}
+
+// DockerAction runs start, stop, restart, or remove on a Docker container.
+func (a *App) DockerAction(action, containerID string) error {
+	ctx, cancel := context.WithTimeout(a.baseContext(), 30*time.Second)
+	defer cancel()
+	return docker.RunContainerAction(ctx, action, containerID)
+}
+
+// AIQuotas returns authentication and local usage/quota info across AI providers.
+func (a *App) AIQuotas() []aiquota.ProviderQuota {
+	return aiquota.GetAllQuotas()
 }
 
 func (a *App) baseContext() context.Context {

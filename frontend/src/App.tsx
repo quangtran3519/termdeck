@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { X, Terminal as TerminalIcon, Bot, Sparkles, AlertCircle } from 'lucide-react';
+import { X, AlertCircle } from 'lucide-react';
 import { TerminalView } from './components/TerminalView';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { BrewPanel } from './components/BrewPanel';
+import { DockerPanel } from './components/DockerPanel';
+import { AIQuotaPanel } from './components/AIQuotaPanel';
 import * as WailsApp from '../wailsjs/go/main/App';
-import { brew, main, terminal } from '../wailsjs/go/models';
+import { aiquota, brew, docker, main } from '../wailsjs/go/models';
 import { LayoutMode, SessionKind, TabInfo, ViewMode } from './types';
-import { formatShortcut, isMacOS } from './utils/platform';
+import { formatShortPath, formatShortcut, isMacOS } from './utils/platform';
 import './App.css';
 
 const getVisibleTabIds = (
@@ -32,9 +34,9 @@ const getDisplayTitle = (tab: TabInfo) => {
   if (tab.title && tab.title !== 'Terminal') return tab.title;
   if (tab.cwd) {
     const parts = tab.cwd.split(/[\\/]/).filter(Boolean);
-    return parts.length > 0 ? parts[parts.length - 1] : 'Terminal';
+    if (parts.length > 0) return parts[parts.length - 1];
   }
-  return 'Terminal';
+  return tab.shell ? tab.shell.split(/[\\/]/).pop() || 'shell' : 'shell';
 };
 
 export function App() {
@@ -50,8 +52,14 @@ export function App() {
   const [brewInstalled, setBrewInstalled] = useState<brew.BrewPackage[]>([]);
   const [brewLoading, setBrewLoading] = useState<boolean>(false);
   const [brewError, setBrewError] = useState<string>('');
+
+  const [dockerStatus, setDockerStatus] = useState<docker.EngineStatus | null>(null);
+  const [dockerLoading, setDockerLoading] = useState<boolean>(false);
+
+  const [aiQuotas, setAiQuotas] = useState<aiquota.ProviderQuota[]>([]);
+  const [aiLoading, setAiLoading] = useState<boolean>(false);
+
   const [buildInfo, setBuildInfo] = useState<main.BuildInfo | null>(null);
-  const [agentStatuses, setAgentStatuses] = useState<terminal.AgentToolStatus[]>([]);
 
   const initializedRef = useRef(false);
   const tabsRef = useRef<TabInfo[]>([]);
@@ -85,6 +93,30 @@ export function App() {
       setBrewError(String(err?.message || err));
     } finally {
       setBrewLoading(false);
+    }
+  }, []);
+
+  const loadDockerData = useCallback(async () => {
+    setDockerLoading(true);
+    try {
+      const status = await WailsApp.DockerStatus();
+      setDockerStatus(status);
+    } catch {
+      setDockerStatus(null);
+    } finally {
+      setDockerLoading(false);
+    }
+  }, []);
+
+  const loadAIQuotas = useCallback(async () => {
+    setAiLoading(true);
+    try {
+      const list = await WailsApp.AIQuotas();
+      setAiQuotas(list || []);
+    } catch {
+      setAiQuotas([]);
+    } finally {
+      setAiLoading(false);
     }
   }, []);
 
@@ -134,11 +166,10 @@ export function App() {
     initializedRef.current = true;
 
     loadBrewData();
+    loadDockerData();
+    loadAIQuotas();
     WailsApp.GetBuildInfo()
       .then(setBuildInfo)
-      .catch(() => {});
-    WailsApp.GetAgentStatuses()
-      .then((list) => setAgentStatuses(list || []))
       .catch(() => {});
 
     WailsApp.WSPort()
@@ -147,7 +178,7 @@ export function App() {
       .finally(() => {
         handleNewSession('shell', '');
       });
-  }, [handleNewSession, loadBrewData]);
+  }, [handleNewSession, loadBrewData, loadDockerData, loadAIQuotas]);
 
   const handleOpenFolder = useCallback(async () => {
     try {
@@ -196,9 +227,17 @@ export function App() {
     }
   }, []);
 
+  const handleChangeView = useCallback(
+    (next: ViewMode) => {
+      setViewMode(next);
+      if (next === 'docker') loadDockerData();
+      if (next === 'ai') loadAIQuotas();
+    },
+    [loadDockerData, loadAIQuotas]
+  );
+
   const isMac = isMacOS(buildInfo?.platform);
 
-  // Keyboard shortcuts (⌘ on macOS, Ctrl+Shift / Ctrl / Alt on Windows & Linux)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey;
@@ -215,7 +254,7 @@ export function App() {
         handleOpenFolder();
       } else if (mod && key === 'b') {
         e.preventDefault();
-        setViewMode((prev) => (prev === 'terminal' ? 'brew' : 'terminal'));
+        handleChangeView(viewMode === 'brew' ? 'terminal' : 'brew');
       } else if (
         (isMac && e.metaKey && e.shiftKey && key === 'd') ||
         (!isMac && e.ctrlKey && e.altKey && key === 'd')
@@ -227,20 +266,6 @@ export function App() {
         e.preventDefault();
         setLayout((prev) => (prev === 'split-h' ? 'single' : 'split-h'));
         setViewMode('terminal');
-      } else if (
-        (isMac && e.metaKey && e.shiftKey && e.key === '[') ||
-        (!isMac && e.ctrlKey && e.shiftKey && e.key === '[')
-      ) {
-        e.preventDefault();
-        const idx = tabs.findIndex((t) => t.id === activeTabId);
-        if (idx > 0) setActiveTabId(tabs[idx - 1].id);
-      } else if (
-        (isMac && e.metaKey && e.shiftKey && e.key === ']') ||
-        (!isMac && e.ctrlKey && e.shiftKey && e.key === ']')
-      ) {
-        e.preventDefault();
-        const idx = tabs.findIndex((t) => t.id === activeTabId);
-        if (idx < tabs.length - 1) setActiveTabId(tabs[idx + 1].id);
       } else if (
         ((isMac && e.metaKey) || (!isMac && e.altKey)) &&
         e.key >= '1' &&
@@ -266,10 +291,12 @@ export function App() {
     isMac,
     tabs,
     activeTabId,
+    viewMode,
     handleNewSession,
     handleCloseTab,
     handleOpenFolder,
     handleToggleSidebar,
+    handleChangeView,
   ]);
 
   const visibleTabIds = useMemo(
@@ -280,25 +307,32 @@ export function App() {
   const effectiveLayoutClass =
     visibleTabIds.length <= 1 ? 'layout-single' : `layout-${layout}`;
 
-  const renderPaneIcon = (kind: SessionKind) => {
-    if (kind === 'claude') return <Bot size={11} className="kind-claude" />;
-    if (kind === 'antigravity') return <Sparkles size={11} className="kind-antigravity" />;
-    return <TerminalIcon size={11} />;
-  };
+  const aiActiveCount = useMemo(
+    () => aiQuotas.filter((q) => q.status === 'active').length,
+    [aiQuotas]
+  );
 
   return (
     <div className="app-shell">
       <TopBar
+        tabs={tabs}
+        activeTabId={activeTabId}
         viewMode={viewMode}
         layout={layout}
         sidebarVisible={sidebarVisible}
-        activeCwd={activeTab?.cwd}
         brewCount={brewInstalled.length}
         brewManager={brewStatus?.manager}
+        dockerRunning={Boolean(dockerStatus?.running)}
+        dockerRunningCount={dockerStatus?.runningCount || 0}
+        aiActiveCount={aiActiveCount}
         isMac={isMac}
         buildInfo={buildInfo}
-        agentStatuses={agentStatuses}
-        onChangeView={setViewMode}
+        onSelectTab={(id) => {
+          setActiveTabId(id);
+          setViewMode('terminal');
+        }}
+        onCloseTab={handleCloseTab}
+        onChangeView={handleChangeView}
         onChangeLayout={(mode) => {
           setLayout(mode);
           setViewMode('terminal');
@@ -309,10 +343,10 @@ export function App() {
       />
 
       {toastError && (
-        <div className="app-toast error">
-          <AlertCircle size={14} />
+        <div className="term-notice error">
+          <AlertCircle size={13} />
           <span>{toastError}</span>
-          <button onClick={() => setToastError('')}>
+          <button className="term-notice-close" onClick={() => setToastError('')}>
             <X size={12} />
           </button>
         </div>
@@ -324,11 +358,11 @@ export function App() {
           activeTabId={activeTabId}
           visible={sidebarVisible}
           viewMode={viewMode}
-          brewCount={brewInstalled.length}
-          brewAvailable={Boolean(brewStatus?.available)}
-          brewManager={brewStatus?.manager}
+          dockerStatus={dockerStatus}
+          dockerLoading={dockerLoading}
+          aiQuotas={aiQuotas}
+          aiLoading={aiLoading}
           isMac={isMac}
-          agentStatuses={agentStatuses}
           onSelect={(id) => {
             setActiveTabId(id);
             setViewMode('terminal');
@@ -340,11 +374,15 @@ export function App() {
           }
           onOpenFolder={handleOpenFolder}
           onRename={handleRenameTab}
-          onOpenBrew={() => setViewMode('brew')}
+          onOpenView={handleChangeView}
+          onRefreshDocker={loadDockerData}
+          onRefreshAI={loadAIQuotas}
+          onRunInTerminal={(cmd, title) =>
+            handleNewSession('shell', activeTab?.cwd || '', title, cmd)
+          }
         />
 
         <main className="workspace-main">
-          {/* Keep terminal sessions mounted so PTY state & scrollback persist across views */}
           <div
             className={`terminal-workspace ${
               viewMode === 'terminal' ? 'is-visible' : 'is-hidden'
@@ -367,13 +405,8 @@ export function App() {
                       {showPaneHeader && (
                         <div className="pane-header">
                           <div className="pane-header-title">
-                            {renderPaneIcon(tab.kind)}
+                            <span className={`strip-tab-dot kind-${tab.kind}`} />
                             <span>{getDisplayTitle(tab)}</span>
-                            <span className={`session-kind-tag ${tab.kind}`}>
-                              {tab.kind === 'antigravity'
-                                ? 'AGY'
-                                : tab.kind.toUpperCase()}
-                            </span>
                           </div>
                           <button
                             className="pane-header-close"
@@ -381,7 +414,7 @@ export function App() {
                               e.stopPropagation();
                               handleCloseTab(tab.id);
                             }}
-                            title="Close Pane"
+                            title="Close pane"
                           >
                             <X size={11} />
                           </button>
@@ -399,46 +432,19 @@ export function App() {
                   );
                 })}
             </div>
-
-            <footer className="status-bar">
-              <div className="status-left">
-                <span className="status-pill">
-                  <span className="status-dot" />
-                  {activeTab?.kind && activeTab.kind !== 'shell'
-                    ? activeTab.kind === 'antigravity'
-                      ? 'Antigravity'
-                      : 'Claude Code'
-                    : activeTab?.shell
-                    ? activeTab.shell.split(/[\\/]/).pop()
-                    : isMac
-                    ? 'zsh'
-                    : 'shell'}
-                </span>
-                {activeTab?.cwd && (
-                  <span className="status-cwd" title={activeTab.cwd}>
-                    {activeTab.cwd}
-                  </span>
-                )}
-              </div>
-              <div className="status-right">
-                <span className="status-hint">{formatShortcut(isMac, 'T')} Shell</span>
-                <span className="status-hint">{formatShortcut(isMac, 'D')} Split</span>
-                <span className="status-hint">{formatShortcut(isMac, 'B')} Packages</span>
-                <span className="status-hint">
-                  {formatShortcut(isMac, '\\', 'Ctrl+')} Sidebar
-                </span>
-                {buildInfo?.version && (
-                  <span
-                    className="status-version"
-                    title={buildInfo.buildTime ? `Built ${buildInfo.buildTime}` : undefined}
-                  >
-                    v{buildInfo.version} ({buildInfo.buildNumber})
-                    {buildInfo.platform ? ` · ${buildInfo.platform}` : ''}
-                  </span>
-                )}
-              </div>
-            </footer>
           </div>
+
+          {viewMode === 'docker' && (
+            <DockerPanel
+              status={dockerStatus}
+              loading={dockerLoading}
+              onRefresh={loadDockerData}
+              onOpenTerminal={() => setViewMode('terminal')}
+              onRunInTerminal={(cmd, title) =>
+                handleNewSession('shell', activeTab?.cwd || '', title, cmd)
+              }
+            />
+          )}
 
           {viewMode === 'brew' && (
             <BrewPanel
@@ -453,8 +459,74 @@ export function App() {
               }
             />
           )}
+
+          {viewMode === 'ai' && (
+            <AIQuotaPanel
+              quotas={aiQuotas}
+              loading={aiLoading}
+              onRefresh={loadAIQuotas}
+              onOpenTerminal={() => setViewMode('terminal')}
+              onLaunchAgent={(kind) => handleNewSession(kind)}
+            />
+          )}
         </main>
       </div>
+
+      {/* Tmux-inspired 24px bottom status line */}
+      <footer className="statusline">
+        <div className="statusline-left">
+          <span className="statusline-mode">
+            {activeTab?.kind === 'claude'
+              ? 'claude'
+              : activeTab?.kind === 'antigravity'
+              ? 'agy'
+              : activeTab?.shell
+              ? activeTab.shell.split(/[\\/]/).pop()
+              : 'shell'}
+          </span>
+          {activeTab?.cwd && (
+            <span className="statusline-cwd" title={activeTab.cwd}>
+              {formatShortPath(activeTab.cwd)}
+            </span>
+          )}
+        </div>
+
+        <div className="statusline-right">
+          <button
+            className="statusline-item"
+            onClick={() => handleChangeView(viewMode === 'docker' ? 'terminal' : 'docker')}
+          >
+            <span className={`state-dot ${dockerStatus?.running ? 'ok' : 'idle'}`} />
+            <span>
+              docker{' '}
+              {dockerStatus?.running
+                ? `${dockerStatus.runningCount}/${dockerStatus.totalCount}`
+                : 'off'}
+            </span>
+          </button>
+
+          <span className="statusline-sep" />
+
+          <button
+            className="statusline-item"
+            onClick={() => handleChangeView(viewMode === 'ai' ? 'terminal' : 'ai')}
+          >
+            <span>ai {aiActiveCount}/{aiQuotas.length}</span>
+          </button>
+
+          <span className="statusline-sep" />
+
+          <span className="statusline-keys">
+            {formatShortcut(isMac, 'T')} new
+          </span>
+          <span className="statusline-keys">
+            {formatShortcut(isMac, 'D')} split
+          </span>
+          <span className="statusline-keys">
+            {formatShortcut(isMac, '\\', 'Ctrl+')} rail
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -1,3 +1,38 @@
+export namespace aiquota {
+	
+	export class ProviderQuota {
+	    id: string;
+	    name: string;
+	    status: string;
+	    plan: string;
+	    quotaLabel: string;
+	    detail: string;
+	    usedPercent: number;
+	    requests24h: number;
+	    tokens24h: number;
+	    canImport: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProviderQuota(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.status = source["status"];
+	        this.plan = source["plan"];
+	        this.quotaLabel = source["quotaLabel"];
+	        this.detail = source["detail"];
+	        this.usedPercent = source["usedPercent"];
+	        this.requests24h = source["requests24h"];
+	        this.tokens24h = source["tokens24h"];
+	        this.canImport = source["canImport"];
+	    }
+	}
+
+}
+
 export namespace brew {
 	
 	export class BrewPackage {
@@ -67,6 +102,79 @@ export namespace brew {
 	        this.version = source["version"];
 	        this.error = source["error"];
 	    }
+	}
+
+}
+
+export namespace docker {
+	
+	export class Container {
+	    id: string;
+	    name: string;
+	    image: string;
+	    state: string;
+	    status: string;
+	    ports: string;
+	    created: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Container(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.image = source["image"];
+	        this.state = source["state"];
+	        this.status = source["status"];
+	        this.ports = source["ports"];
+	        this.created = source["created"];
+	    }
+	}
+	export class EngineStatus {
+	    available: boolean;
+	    running: boolean;
+	    path: string;
+	    version: string;
+	    error?: string;
+	    runningCount: number;
+	    totalCount: number;
+	    containers: Container[];
+	
+	    static createFrom(source: any = {}) {
+	        return new EngineStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.running = source["running"];
+	        this.path = source["path"];
+	        this.version = source["version"];
+	        this.error = source["error"];
+	        this.runningCount = source["runningCount"];
+	        this.totalCount = source["totalCount"];
+	        this.containers = this.convertValues(source["containers"], Container);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }
