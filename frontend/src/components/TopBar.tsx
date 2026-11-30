@@ -11,9 +11,11 @@ import {
   Terminal as TerminalIcon,
   Bot,
   Sparkles,
+  Bell,
+  BellOff,
 } from 'lucide-react';
 import { main } from '../../wailsjs/go/models';
-import { LayoutMode, SessionKind, TabInfo, ViewMode } from '../types';
+import { AttentionNotification, LayoutMode, SessionKind, TabInfo, ViewMode } from '../types';
 import { formatShortcut } from '../utils/platform';
 
 interface TopBarProps {
@@ -27,6 +29,9 @@ interface TopBarProps {
   dockerRunning: boolean;
   dockerRunningCount: number;
   aiActiveCount: number;
+  attentionSessionIds: string[];
+  notifications: AttentionNotification[];
+  notificationsMuted: boolean;
   isMac: boolean;
   buildInfo: main.BuildInfo | null;
   onSelectTab: (id: string) => void;
@@ -36,6 +41,9 @@ interface TopBarProps {
   onToggleSidebar: () => void;
   onNewSession: (kind: SessionKind) => void;
   onOpenFolder: () => void;
+  onToggleMute: () => void;
+  onClearNotifications: () => void;
+  onTestNotification: () => void;
 }
 
 const shortTabLabel = (tab: TabInfo) => {
@@ -58,6 +66,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   dockerRunning,
   dockerRunningCount,
   aiActiveCount,
+  attentionSessionIds,
+  notifications,
+  notificationsMuted,
   isMac,
   buildInfo,
   onSelectTab,
@@ -67,20 +78,30 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSidebar,
   onNewSession,
   onOpenFolder,
+  onToggleMute,
+  onClearNotifications,
+  onTestNotification,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const bellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !bellOpen) return;
     const onOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
+      if (bellRef.current && !bellRef.current.contains(e.target as Node)) {
+        setBellOpen(false);
+      }
     };
     window.addEventListener('mousedown', onOutside);
     return () => window.removeEventListener('mousedown', onOutside);
-  }, [menuOpen]);
+  }, [menuOpen, bellOpen]);
+
+  const unreadCount = notifications.filter((n) => n.unread).length;
 
   const pkgLabel =
     brewManager === 'winget'
@@ -109,17 +130,26 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="tabstrip-tabs" role="tablist">
           {tabs.map((tab, idx) => {
             const isActive = viewMode === 'terminal' && tab.id === activeTabId;
+            const needsAttention = attentionSessionIds.includes(tab.id);
             return (
               <div
                 key={tab.id}
                 role="tab"
                 aria-selected={isActive}
-                className={`strip-tab ${isActive ? 'active' : ''}`}
+                className={`strip-tab ${isActive ? 'active' : ''} ${
+                  needsAttention ? 'attention' : ''
+                }`}
                 onClick={() => onSelectTab(tab.id)}
-                title={tab.cwd}
+                title={needsAttention ? `${tab.cwd} (needs attention)` : tab.cwd}
               >
                 <span className="strip-tab-idx">{idx + 1}</span>
-                <span className={`strip-tab-dot kind-${tab.kind}`} />
+                <span
+                  className={
+                    needsAttention
+                      ? 'strip-tab-dot attention-dot'
+                      : `strip-tab-dot kind-${tab.kind}`
+                  }
+                />
                 <span className="strip-tab-label">{shortTabLabel(tab)}</span>
                 <button
                   className="strip-tab-close"
@@ -267,6 +297,89 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span>AI</span>
           <span className="strip-count">{aiActiveCount}</span>
         </button>
+
+        <div className="bell-anchor" ref={bellRef}>
+          <button
+            className={`strip-mode-btn ${bellOpen ? 'active' : ''} ${
+              unreadCount > 0 ? 'has-alert' : ''
+            }`}
+            onClick={() => setBellOpen((o) => !o)}
+            title={
+              notificationsMuted
+                ? 'Attention notifications muted'
+                : 'Attention notifications'
+            }
+          >
+            {notificationsMuted ? <BellOff size={12} /> : <Bell size={12} />}
+            {unreadCount > 0 && <span className="alert-count">{unreadCount}</span>}
+          </button>
+
+          {bellOpen && (
+            <div className="bell-popover">
+              <div className="bell-head">
+                <span className="bell-title">Attention</span>
+                <div className="bell-actions">
+                  <button
+                    className="term-btn xs"
+                    onClick={onTestNotification}
+                    title="Send test desktop notification"
+                  >
+                    Test
+                  </button>
+                  <button
+                    className="term-btn xs"
+                    onClick={onToggleMute}
+                  >
+                    {notificationsMuted ? 'Unmute' : 'Mute'}
+                  </button>
+                  {notifications.length > 0 && (
+                    <button
+                      className="term-btn xs"
+                      onClick={onClearNotifications}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="bell-list">
+                {notifications.length === 0 ? (
+                  <div className="bell-empty">
+                    No alerts yet. TermDeck notifies when a session rings bell, sends an OSC alert, asks for approval, or exits.
+                  </div>
+                ) : (
+                  notifications.map((n) => (
+                    <button
+                      key={n.id}
+                      className={`bell-item ${n.unread ? 'unread' : ''}`}
+                      onClick={() => {
+                        setBellOpen(false);
+                        onSelectTab(n.sessionId);
+                      }}
+                    >
+                      <div className="bell-item-top">
+                        <span className="bell-item-session">
+                          <span
+                            className={`state-dot ${n.unread ? 'warn' : 'idle'}`}
+                          />
+                          {n.sessionTitle}
+                        </span>
+                        <span className="bell-item-time">
+                          {new Date(n.timestamp).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <div className="bell-item-msg">{n.message}</div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         {buildInfo?.version && (
           <span className="strip-version" title={versionTitle}>

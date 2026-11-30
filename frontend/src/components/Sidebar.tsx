@@ -19,6 +19,7 @@ interface SidebarProps {
   dockerLoading: boolean;
   aiQuotas: aiquota.ProviderQuota[];
   aiLoading: boolean;
+  attentionSessionIds: string[];
   isMac: boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
@@ -50,6 +51,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   dockerLoading,
   aiQuotas,
   aiLoading,
+  attentionSessionIds,
   isMac,
   onSelect,
   onClose,
@@ -120,14 +122,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="rail-list">
           {tabs.map((tab) => {
             const isActive = viewMode === 'terminal' && tab.id === activeTabId;
+            const needsAttention = attentionSessionIds.includes(tab.id);
             return (
               <div
                 key={tab.id}
-                className={`rail-row ${isActive ? 'active' : ''}`}
+                className={`rail-row ${isActive ? 'active' : ''} ${
+                  needsAttention ? 'attention' : ''
+                }`}
                 onClick={() => onSelect(tab.id)}
                 onDoubleClick={() => handleDoubleClick(tab)}
               >
-                <span className={`strip-tab-dot kind-${tab.kind}`} />
+                <span
+                  className={
+                    needsAttention
+                      ? 'strip-tab-dot attention-dot'
+                      : `strip-tab-dot kind-${tab.kind}`
+                  }
+                />
                 <div className="rail-row-body">
                   {editingId === tab.id ? (
                     <input

@@ -10,6 +10,8 @@ import (
 type Manager struct {
 	sessions map[string]*Session
 	mu       sync.RWMutex
+	onOutput func(SessionInfo, []byte)
+	onExit   func(SessionInfo)
 }
 
 // NewManager creates a new session manager.
@@ -17,6 +19,14 @@ func NewManager() *Manager {
 	return &Manager{
 		sessions: make(map[string]*Session),
 	}
+}
+
+// SetHooks sets callbacks invoked on PTY output and natural session exit.
+func (m *Manager) SetHooks(onOutput func(SessionInfo, []byte), onExit func(SessionInfo)) {
+	m.mu.Lock()
+	m.onOutput = onOutput
+	m.onExit = onExit
+	m.mu.Unlock()
 }
 
 // Create creates a new terminal session.
@@ -32,6 +42,7 @@ func (m *Manager) CreateWithOptions(kind SessionKind, shell, cwd, title, initial
 		return nil, err
 	}
 	m.mu.Lock()
+	s.SetHooks(m.onOutput, m.onExit)
 	m.sessions[id] = s
 	m.mu.Unlock()
 	return s, nil

@@ -29,18 +29,20 @@ const maxHistoryBytes = 64 * 1024
 
 // Session represents a PTY terminal session.
 type Session struct {
-	id        string
-	kind      SessionKind
-	title     string
-	shell     string
-	cwd       string
-	command   string
-	createdAt int64
-	pty       ptyBackend
-	closed    atomic.Bool
-	mu        sync.RWMutex
-	readers   []chan []byte
-	history   []byte
+	id         string
+	kind       SessionKind
+	title      string
+	shell      string
+	cwd        string
+	command    string
+	createdAt  int64
+	pty        ptyBackend
+	closed     atomic.Bool
+	mu         sync.RWMutex
+	readers    []chan []byte
+	history    []byte
+	onOutput   func(SessionInfo, []byte)
+	onExit     func(SessionInfo)
 }
 
 // New creates a new shell PTY session.
@@ -111,15 +113,36 @@ func (s *Session) readLoop() {
 				}
 			}
 			s.mu.Unlock()
+			s.mu.RLock()
+			hook := s.onOutput
+			s.mu.RUnlock()
+			if hook != nil {
+				hook(s.Info(), data)
+			}
 		}
 		if err != nil {
 			// Session closed or PTY error
 			break
 		}
 	}
-	if !s.closed.Load() {
+	wasOpen := !s.closed.Load()
+	if wasOpen {
 		_ = s.Close()
+		s.mu.RLock()
+		exitHook := s.onExit
+		s.mu.RUnlock()
+		if exitHook != nil {
+			exitHook(s.Info())
+		}
 	}
+}
+
+// SetHooks attaches optional output and exit callbacks to the session.
+func (s *Session) SetHooks(onOutput func(SessionInfo, []byte), onExit func(SessionInfo)) {
+	s.mu.Lock()
+	s.onOutput = onOutput
+	s.onExit = onExit
+	s.mu.Unlock()
 }
 
 // AttachReader registers a channel to receive live PTY output and returns a snapshot

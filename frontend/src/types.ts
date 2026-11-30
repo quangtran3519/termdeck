@@ -11,3 +11,15 @@ export interface TabInfo {
   command?: string;
   status?: string;
 }
+
+export interface AttentionNotification {
+  id: string;
+  sessionId: string;
+  sessionTitle: string;
+  kind: SessionKind;
+  reason: string;
+  title: string;
+  message: string;
+  timestamp: number;
+  unread: boolean;
+}

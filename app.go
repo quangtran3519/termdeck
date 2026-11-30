@@ -20,6 +20,7 @@ import (
 	"termdeck/brew"
 	"termdeck/claude"
 	"termdeck/docker"
+	"termdeck/notify"
 	"termdeck/sysinfo"
 	"termdeck/terminal"
 )
@@ -45,12 +46,14 @@ type BuildInfo struct {
 
 // App struct
 type App struct {
-	ctx      context.Context
-	mgr      *terminal.Manager
-	mu       sync.RWMutex
-	wsPort   int
-	wsServer *http.Server
-	brewMu   sync.Mutex
+	ctx        context.Context
+	mgr        *terminal.Manager
+	mu         sync.RWMutex
+	wsPort     int
+	wsServer   *http.Server
+	brewMu     sync.Mutex
+	notifyMu   sync.Mutex
+	lastNotify map[string]time.Time
 }
 
 // SessionInfo is returned by CreateSession and ListSessions
@@ -80,10 +83,52 @@ func toSessionInfo(info terminal.SessionInfo) SessionInfo {
 
 // NewApp creates a new App application instance
 func NewApp() *App {
-	return &App{
-		mgr:    terminal.NewManager(),
-		wsPort: 19876,
+	a := &App{
+		mgr:        terminal.NewManager(),
+		wsPort:     19876,
+		lastNotify: make(map[string]time.Time),
 	}
+	a.mgr.SetHooks(a.handleSessionOutput, a.handleSessionExit)
+	return a
+}
+
+func (a *App) emitAttention(info terminal.SessionInfo, ev notify.AttentionEvent) {
+	if a.ctx == nil {
+		return
+	}
+	now := time.Now()
+	a.notifyMu.Lock()
+	if prev, ok := a.lastNotify[info.ID]; ok && ev.Reason != "exit" && now.Sub(prev) < 6*time.Second {
+		a.notifyMu.Unlock()
+		return
+	}
+	a.lastNotify[info.ID] = now
+	a.notifyMu.Unlock()
+
+	wailsruntime.EventsEmit(a.ctx, "session:attention", map[string]interface{}{
+		"sessionId":    info.ID,
+		"sessionTitle": info.Title,
+		"kind":         string(info.Kind),
+		"reason":       ev.Reason,
+		"title":        ev.Title,
+		"message":      ev.Message,
+		"timestamp":    now.UnixMilli(),
+	})
+}
+
+func (a *App) handleSessionOutput(info terminal.SessionInfo, chunk []byte) {
+	isAgent := info.Kind == terminal.KindClaude || info.Kind == terminal.KindAntigravity
+	if ev, ok := notify.DetectAttention(chunk, isAgent); ok {
+		a.emitAttention(info, ev)
+	}
+}
+
+func (a *App) handleSessionExit(info terminal.SessionInfo) {
+	a.emitAttention(info, notify.AttentionEvent{
+		Reason:  "exit",
+		Title:   "Session exited",
+		Message: fmt.Sprintf("%s finished", info.Title),
+	})
 }
 
 // startup is called when the app starts.
@@ -322,6 +367,11 @@ func (a *App) AIQuotas() []aiquota.ProviderQuota {
 // MemoryStats returns current host RAM usage across macOS, Linux, and Windows.
 func (a *App) MemoryStats() (sysinfo.MemoryStats, error) {
 	return sysinfo.GetMemoryStats()
+}
+
+// SendNotification delivers a native OS desktop notification.
+func (a *App) SendNotification(title, body string) error {
+	return notify.SendOSNotification(title, body)
 }
 
 func (a *App) baseContext() context.Context {

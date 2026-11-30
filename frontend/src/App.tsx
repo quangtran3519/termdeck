@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { X, AlertCircle } from 'lucide-react';
+import { X, AlertCircle, Bell } from 'lucide-react';
 import { TerminalView } from './components/TerminalView';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -8,7 +8,8 @@ import { DockerPanel } from './components/DockerPanel';
 import { AIQuotaPanel } from './components/AIQuotaPanel';
 import * as WailsApp from '../wailsjs/go/main/App';
 import { aiquota, brew, docker, main, sysinfo } from '../wailsjs/go/models';
-import { LayoutMode, SessionKind, TabInfo, ViewMode } from './types';
+import { EventsOn } from '../wailsjs/runtime/runtime';
+import { AttentionNotification, LayoutMode, SessionKind, TabInfo, ViewMode } from './types';
 import { formatShortPath, formatShortcut, isMacOS } from './utils/platform';
 import './App.css';
 
@@ -62,9 +63,27 @@ export function App() {
   const [memStats, setMemStats] = useState<sysinfo.MemoryStats | null>(null);
   const [buildInfo, setBuildInfo] = useState<main.BuildInfo | null>(null);
 
+  const [attentionSessionIds, setAttentionSessionIds] = useState<string[]>([]);
+  const [notifications, setNotifications] = useState<AttentionNotification[]>([]);
+  const [activeAlert, setActiveAlert] = useState<AttentionNotification | null>(null);
+  const [notificationsMuted, setNotificationsMuted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('termdeck:notifyMuted') === '1';
+    } catch {
+      return false;
+    }
+  });
+
   const initializedRef = useRef(false);
   const tabsRef = useRef<TabInfo[]>([]);
   tabsRef.current = tabs;
+  const activeTabIdRef = useRef(activeTabId);
+  activeTabIdRef.current = activeTabId;
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+  const mutedRef = useRef(notificationsMuted);
+  mutedRef.current = notificationsMuted;
+  const alertTimerRef = useRef<number | null>(null);
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.id === activeTabId) || tabs[0] || null,
@@ -161,6 +180,101 @@ export function App() {
     },
     [activeTab?.cwd, showToast]
   );
+
+  const clearAttentionForSession = useCallback((sessionId: string) => {
+    if (!sessionId) return;
+    setAttentionSessionIds((prev) => prev.filter((id) => id !== sessionId));
+    setNotifications((prev) =>
+      prev.map((n) => (n.sessionId === sessionId ? { ...n, unread: false } : n))
+    );
+    setActiveAlert((cur) => (cur?.sessionId === sessionId ? null : cur));
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    setNotificationsMuted((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('termdeck:notifyMuted', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const handleTestNotification = useCallback(() => {
+    const target = activeTabIdRef.current || tabsRef.current[0]?.id || '';
+    const item: AttentionNotification = {
+      id: `test-${Date.now()}`,
+      sessionId: target,
+      sessionTitle: 'TermDeck',
+      kind: 'shell',
+      reason: 'test',
+      title: 'TermDeck notification',
+      message: 'Attention alerts are active for background sessions.',
+      timestamp: Date.now(),
+      unread: true,
+    };
+    setNotifications((prev) => [item, ...prev].slice(0, 30));
+    setActiveAlert(item);
+    if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+    alertTimerRef.current = window.setTimeout(() => setActiveAlert(null), 6000);
+    if (!mutedRef.current) {
+      WailsApp.SendNotification(item.title, item.message).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const off = EventsOn('session:attention', (payload: any) => {
+      const sessionId = String(payload?.sessionId || '');
+      if (!sessionId) return;
+
+      const tab = tabsRef.current.find((t) => t.id === sessionId);
+      const isFocusedHere =
+        document.hasFocus() &&
+        !document.hidden &&
+        viewModeRef.current === 'terminal' &&
+        activeTabIdRef.current === sessionId;
+
+      if (isFocusedHere) return;
+
+      const item: AttentionNotification = {
+        id: `${sessionId}-${Date.now()}`,
+        sessionId,
+        sessionTitle: tab ? getDisplayTitle(tab) : String(payload?.sessionTitle || 'Terminal'),
+        kind: (payload?.kind as SessionKind) || tab?.kind || 'shell',
+        reason: String(payload?.reason || 'bell'),
+        title: String(payload?.title || 'Attention needed'),
+        message: String(payload?.message || 'Session needs your attention'),
+        timestamp: Number(payload?.timestamp || Date.now()),
+        unread: true,
+      };
+
+      setAttentionSessionIds((prev) =>
+        prev.includes(sessionId) ? prev : [...prev, sessionId]
+      );
+      setNotifications((prev) => [item, ...prev].slice(0, 30));
+      setActiveAlert(item);
+      if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+      alertTimerRef.current = window.setTimeout(() => setActiveAlert(null), 6000);
+
+      if (!mutedRef.current) {
+        WailsApp.SendNotification(
+          `TermDeck · ${item.sessionTitle}`,
+          item.message
+        ).catch(() => {});
+      }
+    });
+
+    const onWindowFocus = () => {
+      if (viewModeRef.current === 'terminal' && activeTabIdRef.current) {
+        clearAttentionForSession(activeTabIdRef.current);
+      }
+    };
+    window.addEventListener('focus', onWindowFocus);
+    return () => {
+      off();
+      window.removeEventListener('focus', onWindowFocus);
+    };
+  }, [clearAttentionForSession]);
 
   useEffect(() => {
     let active = true;
@@ -294,6 +408,7 @@ export function App() {
         if (tabIdx < tabs.length) {
           setActiveTabId(tabs[tabIdx].id);
           setViewMode('terminal');
+          clearAttentionForSession(tabs[tabIdx].id);
         }
       } else if (
         ((isMac && e.metaKey) || (!isMac && e.ctrlKey && !e.shiftKey)) &&
@@ -343,11 +458,15 @@ export function App() {
         dockerRunning={Boolean(dockerStatus?.running)}
         dockerRunningCount={dockerStatus?.runningCount || 0}
         aiActiveCount={aiActiveCount}
+        attentionSessionIds={attentionSessionIds}
+        notifications={notifications}
+        notificationsMuted={notificationsMuted}
         isMac={isMac}
         buildInfo={buildInfo}
         onSelectTab={(id) => {
           setActiveTabId(id);
           setViewMode('terminal');
+          clearAttentionForSession(id);
         }}
         onCloseTab={handleCloseTab}
         onChangeView={handleChangeView}
@@ -358,6 +477,13 @@ export function App() {
         onToggleSidebar={handleToggleSidebar}
         onNewSession={(kind) => handleNewSession(kind)}
         onOpenFolder={handleOpenFolder}
+        onToggleMute={handleToggleMute}
+        onClearNotifications={() => {
+          setNotifications([]);
+          setAttentionSessionIds([]);
+          setActiveAlert(null);
+        }}
+        onTestNotification={handleTestNotification}
       />
 
       {toastError && (
@@ -380,10 +506,12 @@ export function App() {
           dockerLoading={dockerLoading}
           aiQuotas={aiQuotas}
           aiLoading={aiLoading}
+          attentionSessionIds={attentionSessionIds}
           isMac={isMac}
           onSelect={(id) => {
             setActiveTabId(id);
             setViewMode('terminal');
+            clearAttentionForSession(id);
           }}
           onClose={handleCloseTab}
           onNewSession={(kind, cwd) => handleNewSession(kind, cwd)}
@@ -418,7 +546,10 @@ export function App() {
                       className={`terminal-pane ${isPaneVisible ? 'visible' : 'hidden'} ${
                         isActive ? 'focused' : ''
                       }`}
-                      onMouseDown={() => setActiveTabId(tab.id)}
+                      onMouseDown={() => {
+                        setActiveTabId(tab.id);
+                        clearAttentionForSession(tab.id);
+                      }}
                     >
                       {showPaneHeader && (
                         <div className="pane-header">
@@ -486,6 +617,35 @@ export function App() {
               onOpenTerminal={() => setViewMode('terminal')}
               onLaunchAgent={(kind) => handleNewSession(kind)}
             />
+          )}
+
+          {activeAlert && (
+            <div
+              className="attention-toast"
+              onClick={() => {
+                if (activeAlert.sessionId) {
+                  setActiveTabId(activeAlert.sessionId);
+                  setViewMode('terminal');
+                  clearAttentionForSession(activeAlert.sessionId);
+                }
+                setActiveAlert(null);
+              }}
+            >
+              <Bell size={13} className="attention-toast-icon" />
+              <div className="attention-toast-body">
+                <span className="attention-toast-title">{activeAlert.sessionTitle}</span>
+                <span className="attention-toast-msg">{activeAlert.message}</span>
+              </div>
+              <button
+                className="attention-toast-close"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveAlert(null);
+                }}
+              >
+                <X size={12} />
+              </button>
+            </div>
           )}
         </main>
       </div>

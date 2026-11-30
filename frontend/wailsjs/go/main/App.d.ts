@@ -49,4 +49,6 @@ export function RenameSession(arg1:string,arg2:string):Promise<void>;
 
 export function SelectDirectory():Promise<string>;
 
+export function SendNotification(arg1:string,arg2:string):Promise<void>;
+
 export function WSPort():Promise<number>;
