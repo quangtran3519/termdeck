@@ -3,7 +3,23 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { SearchAddon } from '@xterm/addon-search';
+import { ClipboardGetText, ClipboardSetText } from '../../wailsjs/runtime/runtime';
 import '@xterm/xterm/css/xterm.css';
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if ((window as any).runtime?.ClipboardSetText) {
+    await ClipboardSetText(text);
+    return;
+  }
+  await navigator.clipboard?.writeText(text);
+}
+
+async function readTextFromClipboard(): Promise<string> {
+  if ((window as any).runtime?.ClipboardGetText) {
+    return (await ClipboardGetText()) || '';
+  }
+  return (await navigator.clipboard?.readText()) || '';
+}
 
 interface TerminalViewProps {
   sessionId: string;
@@ -154,33 +170,63 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     // Custom Key Event Handler for OS-standard terminal shortcuts
     term.attachCustomKeyEventHandler((e: KeyboardEvent) => {
       const mac = isMacRef.current;
-      const copyTriggered = mac
-        ? e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'c'
-        : e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'c';
-      if (copyTriggered && term.hasSelection()) {
-        const selected = term.getSelection();
-        navigator.clipboard.writeText(selected);
+      const key = e.key.toLowerCase();
+
+      const copyWithShift = mac
+        ? e.metaKey && !e.ctrlKey && !e.altKey && key === 'c'
+        : e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && key === 'c';
+      const copyWithCtrlSelection =
+        !mac &&
+        e.ctrlKey &&
+        !e.shiftKey &&
+        !e.altKey &&
+        !e.metaKey &&
+        key === 'c' &&
+        term.hasSelection();
+
+      if (copyWithShift || copyWithCtrlSelection) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.type === 'keydown' && !e.repeat && term.hasSelection()) {
+          const selected = term.getSelection();
+          if (selected) {
+            copyTextToClipboard(selected).catch(() => {});
+            if (copyWithCtrlSelection) {
+              term.clearSelection();
+            }
+          }
+        }
         return false;
       }
 
       const pasteTriggered = mac
-        ? e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'v'
-        : e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'v';
+        ? e.metaKey && !e.ctrlKey && !e.altKey && key === 'v'
+        : e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && key === 'v';
       if (pasteTriggered) {
-        navigator.clipboard.readText().then((text) => {
-          if (text && ws.readyState === WebSocket.OPEN) {
-            ws.send(new TextEncoder().encode(text));
-          }
-        });
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.type === 'keydown' && !e.repeat) {
+          readTextFromClipboard()
+            .then((text) => {
+              if (!disposed && text && ws.readyState === WebSocket.OPEN) {
+                term.paste(text);
+              }
+            })
+            .catch(() => {});
+        }
         return false;
       }
 
       const clearTriggered = mac
-        ? e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'k'
-        : e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'k';
+        ? e.metaKey && !e.ctrlKey && !e.altKey && key === 'k'
+        : e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && key === 'k';
       if (clearTriggered) {
-        term.clear();
-        term.reset();
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.type === 'keydown' && !e.repeat) {
+          term.clear();
+          term.reset();
+        }
         return false;
       }
 
